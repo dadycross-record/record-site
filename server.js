@@ -2316,12 +2316,20 @@ const PRIMARY = 'https://recordirk.ru';
 const MIRRORS = new Set(['www.recordirk.ru', 'record-site-5b6fbf.pipecore.io', 'xn--d1abpqbfcddho.xn--p1ai', 'www.xn--d1abpqbfcddho.xn--p1ai', 'рекордспорт.рф', 'www.рекордспорт.рф']);
 /* the main page with search-engine verification tags that the organizer pastes in the panel */
 let indexCache = { key: null };
+const siteVersion = (() => {
+  const hash = crypto.createHash('sha256');
+  const js = fs.readdirSync(path.join(PUBLIC, 'js')).filter(file => file.endsWith('.js')).sort();
+  for (const file of ['index.html', ...js.map(file => 'js/' + file)]) {
+    hash.update(file).update(fs.readFileSync(path.join(PUBLIC, file)));
+  }
+  return hash.digest('hex').slice(0, 20);
+})();
 async function serveIndex(req, res, status = 200) {
   const site = (await db.query(`select data->'SITE'->'verify' v, nullif(data->'SITE'->>'hero','') is not null as custom_hero from content where id=1`)).rows[0] || {};
   const v = site.v || {};
   const preload = status === 200 && !site.custom_hero ? '<link rel="preload" as="image" href="/img/hero.jpg" fetchpriority="high">\n' : '';
   const ok = x => typeof x === 'string' && /^[A-Za-z0-9_-]{6,120}$/.test(x) ? x : '';
-  const tags = (ok(v.yandex) ? `<meta name="yandex-verification" content="${ok(v.yandex)}">\n` : '') + (ok(v.google) ? `<meta name="google-site-verification" content="${ok(v.google)}">\n` : '');
+  const tags = `<meta name="record-site-version" content="${siteVersion}">\n` + (ok(v.yandex) ? `<meta name="yandex-verification" content="${ok(v.yandex)}">\n` : '') + (ok(v.google) ? `<meta name="google-site-verification" content="${ok(v.google)}">\n` : '');
   const file = path.join(PUBLIC, 'index.html'), st = fs.statSync(file), key = preload + tags + st.mtimeMs;
   if (indexCache.key !== key) {
     const data = Buffer.from(fs.readFileSync(file, 'utf8').replace('</head>', preload + tags + '</head>'));
@@ -2347,6 +2355,7 @@ const server = http.createServer(async (req, res) => {
   catch { return send(res, 400, { error: 'Неверный адрес запроса' }); }
   const pathname = url.pathname;
   try {
+    if (req.method === 'GET' && pathname === '/api/site-version') return send(res, 200, { version: siteVersion });
     if (pathname === '/api/private/restore/test' || pathname === '/api/private/restore/apply') {
       if (req.method !== 'POST') throw new HttpError(405, 'Метод не поддерживается');
       const applying = pathname.endsWith('/apply');

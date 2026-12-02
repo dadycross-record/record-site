@@ -1117,6 +1117,7 @@ function go(route, p={}, push=true){
   if(push) S.stack.push({route:S.route,p:S.p,y:window.scrollY});
   S.route=route; S.p=p; render(); window.scrollTo(0,0);
   if (enteringEvents && LOADED) refreshEventsOnEntry();
+  if (route==="orders" || route==="me") window.dispatchEvent(new Event("record:account-view"));
 }
 /* browser history: every screen change becomes a history entry, so the phone's Back button walks the same path */
 const HIST = {list:[], cur:-1, restoring:false};
@@ -1281,16 +1282,20 @@ const RACE_CASH_INFO = "Оплата участия — только налич�
 const RACE_FORMATS=[["individual","Личный"],["pair","Пары"],["relay","Эстафета"],["kids","Дети"],["first","Первый старт"],["forces","Силовые ведомства"]];
 const RACE_AGES=[[16,24],[25,29],[30,34],[35,39],[40,44],[45,49],[50,54],[55,59],[60,64],[65,69],[70,74],[75,79],[80,84],[85,89]];
 const raceView=()=>S.race||(S.race={kind:"individual",level:"standard",gender:"F",age:"all",kid:"",q:"",mode:"results",stamp:0,data:null,error:"",loading:false,heatData:null,heatLoading:false});
-function raceLoad(eventId, force=false){
+function raceLoad(eventId, force=false, background){
  const R=raceView();
  if(R.loading)return;
  if(!force&&R.data&&R.data.eventId===eventId&&Date.now()-R.stamp<30000)return;
  R.loading=true;R.error="";
- api("GET","/api/race/leaderboard/"+encodeURIComponent(eventId)).then(data=>{
-   R.loading=false;R.data=data;R.stamp=Date.now();
+ api("GET","/api/race/leaderboard/"+encodeURIComponent(eventId),undefined,background?.signal).then(data=>{
+   R.loading=false;
+   if(background&&(!background.valid()||JSON.stringify(data)===JSON.stringify(R.data)))return;
+   R.data=data;R.stamp=Date.now();
    if(S.route==="leaderboard"&&S.lb.ev===eventId)render();
  }).catch(err=>{
-   R.loading=false;R.error=err.message||"Не удалось загрузить результаты";
+   R.loading=false;
+   if(background)return;
+   R.error=err.message||"Не удалось загрузить результаты";
    if(S.route==="leaderboard"&&S.lb.ev===eventId)render();
  });
 }
@@ -1857,7 +1862,8 @@ pay(){
     <div class="muted tiny" style="margin-top:12px">В боевой версии здесь откроется страница платёжного провайдера (ЮKassa или CloudPayments).</div>`};
 },
 done(){
-  const o = ORDERS[ORDERS.length-1]; if (!o) return SCREENS.orders();
+  const o = S.p?.orderId ? ORDERS.find(order=>order.id===S.p.orderId) : ORDERS[ORDERS.length-1];
+  if (!o) return SCREENS.orders();
   const ev = EVENTS.find(e=>e.id===o.event)||{name:"",divisions:[]}, d = ev.divisions.find(x=>x.id===o.div)||{name:""};
   const nm = o.who==="me" ? "Вы в списке" : `${esc((o.person||{}).first||"")} в списке`;
   const captainTeam = o.team && o.role==="main" ? MYTEAMS.find(t=>t.event===o.event&&t.div===o.div&&t.name===o.team&&t.captain&&t.invite) : null;
@@ -3803,24 +3809,37 @@ document.addEventListener("submit", e=>{
 
 /* ---------- server API ---------- */
 const DOC_LINKS = [["privacy","Политика обработки данных"],["consent","Согласие на обработку данных"],["offer","Оферта"],["rules","Условия соревнований"]].map(([k,t])=>`<a href="/docs/${k}" target="_blank">${t}</a>`).join("");
-async function api(method, url, body, signal){
+let apiWrites=0, apiWriteEpoch=0;
+async function api(method, url, body, signal, acceptResponse){
   const opt = {method, headers:{}, credentials:"same-origin", signal};
   if (body!==undefined && method!=="GET"){ opt.headers["Content-Type"]="application/json"; opt.body=JSON.stringify(body); }
-  let r; try { r = await fetch(url, opt); } catch(_){ throw new Error(signal?.aborted?"Сервер не ответил вовремя":"Нет связи с сервером. Проверьте интернет"); }
-  let data = {}; try { data = await r.json(); } catch(_){}
-  if (!r.ok) throw Object.assign(new Error(data.error || "Ошибка сервера. Попробуйте ещё раз"), {status:r.status});
-  return data;
+  const writing=method!=="GET"&&method!=="HEAD";
+  if(writing){apiWrites++;apiWriteEpoch++;}
+  try {
+    let r; try { r = await fetch(url, opt); } catch(_){ throw new Error(signal?.aborted?"Сервер не ответил вовремя":"Нет связи с сервером. Проверьте интернет"); }
+    if(r.ok&&acceptResponse&&!acceptResponse(r))return null;
+    let data = {}; try { data = await r.json(); } catch(_){}
+    if (!r.ok) throw Object.assign(new Error(data.error || "Ошибка сервера. Попробуйте ещё раз"), {status:r.status});
+    return data;
+  } finally { if(writing)apiWrites--; }
 }
 function markMe(){
   const mine = new Set(ORDERS.map(o=>o.pub));
   Object.values(allResults()).forEach(rows=>rows.forEach(r=>{ r.me = (r.k||[]).some(k=>mine.has(k)); }));
 }
 let fullContentReady=false, fullContentTask=null, fullContentError="";
-async function loadContent(forceFull=false){
+let lastContentTag="", lastSessionSnapshot="";
+async function loadContent(forceFull=false, background){
   const full=forceFull||(canEdit()&&fullContentReady);
-  const c = await api("GET",full?"/api/content":"/api/content?compact=2");
+  let tag="";
+  const c=await api("GET",full?"/api/content":"/api/content?compact=2",undefined,background?.signal,response=>{
+    tag=response.headers.get("ETag")||"";
+    return !background||(background.valid()&&(!tag||tag!==lastContentTag));
+  });
+  if(!c||(background&&!background.valid()))return false;
   // A public refresh started before opening the editor must never overwrite full document data.
-  if(!full&&fullContentReady)return;
+  if(!full&&fullContentReady)return false;
+  lastContentTag=tag;
   fullContentReady=full;
   EVENTS.splice(0, EVENTS.length, ...(c.EVENTS||[]));
   Object.keys(TEAMS).forEach(k=>delete TEAMS[k]); Object.assign(TEAMS, c.TEAMS||{});
@@ -3830,9 +3849,13 @@ async function loadContent(forceFull=false){
   if (c.today) TODAY = c.today;
   markMe();
   if (canEdit()&&fullContentReady) persist.last = contentJson();
+  return true;
 }
-async function loadSession(){
-  const s = await api("GET","/api/session");
+async function loadSession(background){
+  const s = await api("GET","/api/session",undefined,background?.signal);
+  const snapshot=JSON.stringify(s);
+  if(background&&(!background.valid()||snapshot===lastSessionSnapshot))return false;
+  lastSessionSnapshot=snapshot;
   USER = s.user; if (s.mailReady!==undefined) MAIL_READY = s.mailReady;
   Object.keys(ME).forEach(k=>{ if (k!=="kids") ME[k]=""; }); ME.gender="M"; ME.kids=[];
   if (USER){ Object.assign(ME, USER.profile||{}); ME.kids = USER.kids||[]; ME.email = USER.email; ME.avatar = USER.avatar||""; ORDERS = s.orders||[]; MYSCORES = s.scores||[]; MYCREW = s.crew||[]; MYTEAMS = s.teams||[]; }
@@ -3840,7 +3863,8 @@ async function loadSession(){
   ARCHIVE_HISTORY = Array.isArray(s.archivedHistory) ? s.archivedHistory : [];
   S.viewAs = USER ? USER.role : "guest";
   markMe();
-  if (USER && (["owner","admin","judge"].includes(USER.role)||(USER.headEvents||[]).length)) await loadAdmin();
+  if (!background&&USER&&(["owner","admin","judge"].includes(USER.role)||(USER.headEvents||[]).length)) await loadAdmin();
+  return true;
 }
 async function loadAdmin(){
   const a = await api("GET","/api/admin/state");
@@ -3968,11 +3992,16 @@ async function submitReg(){
   try {
     const res = await api("POST","/api/register",{event:r.ev.id,div:r.div.id,who:r.who,team:r.teamReq||null,size:f.size,affiliate:f.aff||"",promo:f.promoOk?f.promo:"",
       consents:{rules:!!f.c1,pd:!!f.c2,parent:!!f.c3,publish:!!f.c4,photo:!!f.c5}});
-    ORDERS.push(res.order); markMe(); goal("reg_submit");
-    // Load newly created team, captain status and invite from the server.
-    try { await loadSession(); } catch(err) { console.warn("Session refresh after registration:",err); }
-    try { await loadContent(); } catch(err) { console.warn("Content refresh after registration:",err); }
-    S.stack=[]; go("done",{},false);
+    replaceOrder(res.order); goal("reg_submit");
+    S.stack=[]; go("done",{orderId:res.order.id},false);
+    // Refresh captain and team details after the confirmed receipt is visible.
+    const epoch=apiWriteEpoch;
+    const valid=()=>S.route==="done"&&S.p.orderId===res.order.id&&apiWriteEpoch===epoch;
+    const refreshed=await Promise.allSettled([loadSession({valid}),loadContent(false,{valid})]);
+    if(valid()&&refreshed.some(result=>result.status==="fulfilled"&&result.value)){
+      if(!ORDERS.some(order=>order.id===res.order.id))replaceOrder(res.order);
+      render();
+    }
   } catch(err){ f.busy=false; f.err=err.message; render(); }
 }
 /* organizer edits: the whole content document is saved on the server a moment after each change */
@@ -4895,8 +4924,16 @@ render();
   try { render(); } catch(e){ console.error(e); HIST.list=[]; HIST.cur=-1; S.route="club"; S.p={}; S.stack=[]; render(); }
   if (y) setTimeout(()=>window.scrollTo(0, y), 50);
   cookieBar(); mkStart();
+  const startRefresh=()=>setTimeout(()=>{
+    const script=document.createElement("script");
+    script.src="/js/live-refresh.js";
+    document.head.append(script);
+  },1000);
+  if(document.readyState==="complete")startRefresh();
+  else window.addEventListener("load",startRefresh,{once:true});
 })();
 </script>
+
 
 </body>
 </html>

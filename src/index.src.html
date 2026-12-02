@@ -1332,7 +1332,8 @@ pay(){
     <div class="muted tiny" style="margin-top:12px">В боевой версии здесь откроется страница платёжного провайдера (ЮKassa или CloudPayments).</div>`};
 },
 done(){
-  const o = ORDERS[ORDERS.length-1]; if (!o) return SCREENS.orders();
+  const o = S.p?.orderId ? ORDERS.find(order=>order.id===S.p.orderId) : ORDERS[ORDERS.length-1];
+  if (!o) return SCREENS.orders();
   const ev = EVENTS.find(e=>e.id===o.event)||{name:"",divisions:[]}, d = ev.divisions.find(x=>x.id===o.div)||{name:""};
   const nm = o.who==="me" ? "Вы в списке" : `${esc((o.person||{}).first||"")} в списке`;
   const captainTeam = o.team && o.role==="main" ? MYTEAMS.find(t=>t.event===o.event&&t.div===o.div&&t.name===o.team&&t.captain&&t.invite) : null;
@@ -3244,7 +3245,7 @@ async function submitReg(){
     // Load newly created team, captain status and invite from the server.
     try { await loadSession(); } catch(err) { console.warn("Session refresh after registration:",err); }
     try { await loadContent(); } catch(err) { console.warn("Content refresh after registration:",err); }
-    S.stack=[]; go("done",{},false);
+    S.stack=[]; go("done",{orderId:res.order.id},false);
   } catch(err){ f.busy=false; f.err=err.message; render(); }
 }
 /* organizer edits: the whole content document is saved on the server a moment after each change */
