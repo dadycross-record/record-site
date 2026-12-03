@@ -350,6 +350,15 @@ label.f{display:flex;flex-direction:column;gap:6px;font-size:12.5px;color:var(--
 .resgrid{min-width:100%}.resgrid th,.resgrid td{vertical-align:top;white-space:nowrap}.resgrid td .inp{width:104px;padding:8px 10px;min-height:0;height:40px}.resgrid .inp.miss{border-color:rgba(247,177,0,.55)}.resgrid .nm{position:sticky;left:0;z-index:1;background:var(--surface);min-width:150px;white-space:normal}.resgrid .pen .inp{width:220px}.resgrid .rsmeta{margin-top:3px}
 .linkrow{background:none;border:0;color:inherit;cursor:pointer}.linkrow:hover b{color:var(--accent)}
 .tbl tr.divrow{cursor:pointer}.tbl tr.divrow:hover .divname,.tbl tr.divrow.open .divname{color:var(--accent)}.tbl tr.divlist td{padding:4px 10px 14px}
+
+.team-roster-card{min-width:0;padding:12px;border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:12px;background:var(--surface-2)}
+.divathlist .team-roster-card{margin:8px}
+.team-roster-name{display:block;font-size:16px;overflow-wrap:anywhere}
+.team-roster-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 12px;margin-top:12px}
+.team-roster-member{min-width:0;display:grid;align-content:start;gap:4px;padding-block:2px;overflow-wrap:anywhere}
+.team-roster-member + .team-roster-member{border-left:1px solid var(--line);padding-left:12px}
+.team-roster-member .stsel{width:100%;max-width:180px;min-width:0;font-size:12px;padding-inline:5px}
+@media(max-width:359px){.divathlist .team-roster-card{margin:5px;padding:8px}.team-roster-grid{column-gap:6px}.team-roster-member + .team-roster-member{padding-left:6px}}
 .divathlist{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:12px;overflow:hidden}.divath{display:flex;align-items:center;gap:12px;padding:10px 14px;border-top:1px solid var(--line)}.divath:first-child{border-top:0}.divath.off{opacity:.55}.divath .stsel{width:160px}
 .filters{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px}
 select.inp{appearance:none;background-image:linear-gradient(45deg,transparent 50%,var(--muted) 50%),linear-gradient(135deg,var(--muted) 50%,transparent 50%);background-position:calc(100% - 18px) 20px,calc(100% - 13px) 20px;background-size:5px 5px;background-repeat:no-repeat;padding-right:32px}
@@ -2325,11 +2334,16 @@ function teamBox(o){
   const T = MYTEAMS[ti], ev = EVENTS.find(e=>e.id===o.event), div = ev && ev.divisions.find(d=>d.id===o.div), size = (div&&div.size)||0;
   if (!T.members.some(m=>m.reg===o.id)) return "";
   const main = T.members.filter(m=>m.role==="main"), res = T.members.filter(m=>m.role==="reserve"), pend = T.members.filter(m=>m.role==="pending");
-  const who = m => `${esc(m.name)}${m.cap?' <span class="chip neutral" style="height:18px;font-size:10px">капитан</span>':""}${m.me?' <span class="muted tiny">(вы)</span>':""}`;
+  const who = m => `${esc(m.name)}${m.cap?' <span class="chip neutral" style="height:18px;font-size:10px">капитан</span>':""}${m.me?' <span class="chip neutral">Вы</span>':""}`;
   const cap = T.captain, ask = S.p.rmAsk;
   const capBtn = m => !cap||m.cap ? "" : S.p.capAsk===m.reg ? `<span class="small">Передать капитанство?</span><button class="btn sm" data-tact="captain|${m.reg}" data-ti="${ti}">Да</button><button class="btn sm ghost" data-rmno="1">Нет</button>` : `<button class="btn sm ghost" data-tact="captain|${m.reg}" data-ti="${ti}" title="Сделать капитаном">Капитан</button>`;
   const rmBtn = m => !cap||m.cap ? "" : ask===m.reg ? `<span class="small">Убрать?</span><button class="btn sm danger" data-tact="remove|${m.reg}" data-ti="${ti}">Да</button><button class="btn sm ghost" data-rmno="1">Нет</button>` : `<button class="btn sm ghost" data-tact="remove|${m.reg}" data-ti="${ti}">Убрать</button>`;
-  return `<div class="teambox"><div class="row"><b class="sp">Команда «${esc(T.name)}»</b><span class="muted tiny">${main.length} из ${size}${res.length?` · запас ${res.length}`:""}</span></div>
+  const confirmed=main.some(m=>m.reg===o.id)&&main.length>1;
+  const complete=confirmed&&size===main.length;
+  return `<div class="teambox${confirmed?" team-roster-card":""}"><div class="row">
+    <div class="sp">${confirmed?'<span class="muted tiny">Ваша команда</span>':""}<b class="team-roster-name">${confirmed?esc(T.name):`Команда «${esc(T.name)}»`}</b></div>
+    <span class="muted tiny">${main.length} из ${size}${res.length?` · запас ${res.length}`:""}</span></div>
+    ${complete?'<span class="chip warn" style="margin-top:6px">Состав подтверждён</span>':""}
     ${div&&div.mix?`<div class="muted tiny">Состав: ${div.mix.m} муж. + ${div.mix.f} жен.${mixNeed(div,main)?" · "+mixNeed(div,main):""}</div>`:""}
     <div class="slots" style="margin:6px 0">${Array.from({length:size},(_,i)=>`<i class="${i<main.length?"on":""}"></i>`).join("")}</div>
     ${main.map(m=>`<div class="arow"><div class="sp small">${who(m)}</div>${cap?`<span class="chip ${m.paid?"ok":"warn"}">${m.paid?"оплачен":"ждёт оплаты"}</span>`:""}${!m.me && main.some(x=>x.me)?`<button class="btn sm ghost" data-msgopen="${esc(m.reg)}" data-msgteam="${T.id}">Связаться</button>`:""}${S.p.capAsk===m.reg?"":rmBtn(m)}${S.p.rmAsk===m.reg?"":capBtn(m)}</div>`).join("")}
@@ -4255,7 +4269,32 @@ function divAthletes(ev, d, regs){
   if (!list.length) return '<div class="muted small" style="padding:6px 0">В категории пока никто не записан</div>';
   const row = o => { const p=o.person||{}; return `<div class="divath${ACTIVE_ST.includes(o.status)?"":" off"}"><div class="sp"><button class="linkbtn regname" data-regjump="${o.id}">${esc(nm(o))}</button><div class="muted tiny">${esc(p.phone||"")}${p.dob?" · "+dShort(p.dob):""}${o.team?" · команда "+esc(o.team):""}${p.affiliate?" · "+esc(p.affiliate):""}</div></div>
     <span class="mono small">${o.waiver?"0 ₽":fmtRub(o.status==="paid"?o.paid:o.due)}</span>${regStSelect(o)}</div>`; };
-  return `<div class="divathlist">${act.map(row).join("")}${rest.length?`<div class="muted tiny" style="margin:10px 0 4px">Не участвуют · ${rest.length}</div>${rest.map(row).join("")}`:""}</div>`;
+  const teams=new Map();
+  if(d.type==="team"){
+    for(const o of act){
+      if(!o.team||!ACTIVE_ST.includes(o.status)||(o.role&&o.role!=="main"))continue;
+      if(!teams.has(o.team))teams.set(o.team,[]);
+      teams.get(o.team).push(o);
+    }
+  }
+  const rendered=new Set();
+  const activeRows=act.map(o=>{
+    const roster=teams.get(o.team);
+    if(!roster||roster.length<2||!roster.includes(o))return row(o);
+    if(rendered.has(o.team))return "";
+    rendered.add(o.team);
+    const complete=d.size&&roster.length===d.size;
+    return `<section class="team-roster-card" aria-label="Команда ${esc(o.team)}">
+      <b class="team-roster-name">${esc(o.team)}</b>
+      <span class="muted tiny">${complete?"Состав подтверждён":d.size?`${roster.length} из ${d.size} в составе`:`${roster.length} в составе`}</span>
+      <div class="team-roster-grid">${roster.map(m=>`<div class="team-roster-member">
+        <button class="linkbtn regname" data-regjump="${esc(m.id)}">${esc(nm(m))}</button>
+        <span class="mono tiny">${m.waiver?"0 ₽":fmtRub(m.status==="paid"?m.paid:m.due)}</span>
+        ${regStSelect(m)}
+      </div>`).join("")}</div>
+    </section>`;
+  }).join("");
+  return `<div class="divathlist">${activeRows}${rest.length?`<div class="muted tiny" style="margin:10px 0 4px">Не участвуют · ${rest.length}</div>${rest.map(row).join("")}`:""}</div>`;
 }
 function peopleStats(ev, regs){
   const act = regs.filter(o=>ACTIVE_ST.includes(o.status)), paidL = act.filter(o=>o.status==="paid"), newL = act.filter(o=>o.status==="new");
