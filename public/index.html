@@ -638,11 +638,18 @@ h2.ch{font-family:var(--f-display);font-weight:800;font-size:clamp(24px,7vw,40px
 .race-pills button{appearance:none;border:1px solid var(--line);border-radius:999px;padding:9px 13px;background:var(--surface);color:var(--text);font:inherit;font-size:13px;font-weight:700;white-space:nowrap;cursor:pointer}
 .race-pills button[aria-pressed="true"]{background:var(--accent);color:#111;border-color:var(--accent)}
 .race-format button{font-size:14px}
-.race-filters{display:flex;gap:9px;overflow-x:auto;align-items:flex-end;padding:12px 0 7px;scrollbar-width:thin}
-.race-filter{display:flex;flex-direction:column;gap:5px;flex:0 0 auto;min-width:105px}
+.race-filters{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;padding:12px 0 7px}
+.race-filter{display:flex;flex-direction:column;gap:5px;min-width:0}
 .race-filter span{font-size:11px;color:var(--muted);font-weight:700}
-.race-filter .inp{min-width:112px;max-width:190px;height:42px;font-size:13px;font-weight:650;padding:7px 27px 7px 9px}
-.race-filter-wide .inp{min-width:138px}
+.race-filter .inp{width:100%;min-width:0;min-height:44px;font-size:14px;font-weight:650;padding:7px 25px 7px 9px}
+.race-roster{display:grid;gap:2px;list-style:none;padding:0;margin:4px 0;overflow-wrap:anywhere}
+.race-actions{display:flex;justify-content:flex-end;margin:8px 0 2px}
+.race-actions .btn{min-height:44px}
+@media(max-width:600px){
+  .race-filters{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .race-finder-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+  .race-finder-tabs button{min-width:0;white-space:normal;line-height:1.2;min-height:44px;padding-inline:5px}
+}
 .race-heat{display:grid;grid-template-columns:65px minmax(0,1fr);gap:10px;padding:12px 0;border-bottom:1px solid var(--line)}
 .race-heat:last-child{border-bottom:0}
 .race-heat-divs{display:grid;gap:5px;margin-top:8px}
@@ -651,12 +658,12 @@ h2.ch{font-family:var(--f-display);font-weight:800;font-size:clamp(24px,7vw,40px
 .race-summary b{font-size:20px;font-variant-numeric:tabular-nums}
 .race-summary span{font-size:11px;color:var(--muted)}
 .race-results{border:1px solid var(--line);border-radius:13px;overflow:hidden;background:var(--surface)}
-.race-thead,.race-result{display:grid;grid-template-columns:48px minmax(0,1fr) 100px 105px;align-items:center;gap:8px;padding:11px 12px}
+.race-thead,.race-result{display:grid;grid-template-columns:48px minmax(0,1fr) max-content;align-items:center;gap:8px;padding:11px 12px}
 .race-thead{background:var(--surface-2);color:var(--muted);font-size:11px;text-transform:uppercase;font-weight:800}
 .race-result{border-top:1px solid var(--line);font-size:13px}
 .race-result b{display:block;font-size:14px;overflow-wrap:anywhere}
 .race-result strong{text-align:right}
-.race-thead,.race-result{grid-template-columns:48px minmax(0,1fr) max-content}
+.race-thead span:first-child{text-align:center}.race-thead span:last-child{text-align:right}
 .race-result button{font:inherit;color:inherit;background:none;border:0;padding:0;text-align:left;cursor:pointer}
 .race-result .chip{margin:3px 4px 0 0;height:auto;min-height:18px;white-space:normal}
 .race-finish-time{font-size:clamp(38px,10vw,64px);line-height:1.12}
@@ -664,7 +671,7 @@ h2.ch{font-family:var(--f-display);font-weight:800;font-size:clamp(24px,7vw,40px
 .race-place{font-weight:800;font-size:17px;text-align:center}
 @media(max-width:560px){
   .race-pills{flex-wrap:nowrap}
-  .race-thead,.race-result{grid-template-columns:34px minmax(0,1fr) max-content;gap:5px;padding:10px 7px}
+  .race-thead,.race-result{grid-template-columns:44px minmax(0,1fr) max-content;gap:8px;padding:10px 7px}
   .race-result b{font-size:12px}
   .race-result{font-size:11px}
   .race-result .tiny{font-size:10px}
@@ -1289,7 +1296,6 @@ const isRaceEvent = ev => !!ev && ev.id===RACE_EVENT_ID;
 const hasRaceResults = ev => isRaceEvent(ev) || ev?.raceMode==="race";
 const RACE_CASH_INFO = "Оплата участия — только наличными в Центре спорта «Рекорд». После подачи заявки необходимо внести взнос. Регистрация подтверждается организатором после оплаты.";
 const RACE_FORMATS=[["individual","Личный"],["pair","Пары"],["relay","Эстафета"],["kids","Дети"],["first","Первый старт"],["forces","Силовые ведомства"]];
-const RACE_AGES=[[16,24],[25,29],[30,34],[35,39],[40,44],[45,49],[50,54],[55,59],[60,64],[65,69],[70,74],[75,79],[80,84],[85,89]];
 const raceView=()=>S.race||(S.race={kind:"individual",level:"standard",gender:"F",age:"all",kid:"",q:"",mode:"results",stamp:0,data:null,error:"",loading:false,heatData:null,heatLoading:false});
 function raceLoad(eventId, force=false, background){
  const R=raceView();
@@ -1310,7 +1316,6 @@ function raceLoad(eventId, force=false, background){
 }
 const raceSeconds=t=>t==null?"—":(Math.floor(t/60)+":"+String(Math.floor(t%60)).padStart(2,"0")+
   (Math.round(t*100)%100 ? ","+String(Math.round(t*100)%100).padStart(2,"0"):""));
-const raceAgeKey=a=>RACE_AGES.find(([min,max])=>a>=min&&a<=max)?.join("–")||"";
 
 function raceHeatsLoad(eventId,force){
  const R=raceView();
@@ -1429,7 +1434,11 @@ async function finderWrite(ev,body){
 }
 document.addEventListener("change",e=>{if(e.target.id==="finderWho"){const ev=EVENTS.find(x=>x.id===S.lb.ev),el=document.getElementById("finderRepeatInfo"),existing=ev?finderExisting(ev,e.target.value):[];if(el)el.innerHTML=existing.length?'<div class="rule small">Участник уже состоит в команде: '+esc(existing.map(o=>o.team).join(", "))+'<label class="check"><input type="checkbox" id="finderRepeat"> Ищу другую команду для повторного участия</label></div>':"";}if(e.target.id==="finderCategory"){finderState.category=e.target.value;render();}if(e.target.id==="finderCompatible"){finderState.compatible=e.target.checked;render();}});
 document.addEventListener("input",e=>{if(e.target.id==="finderQuery"){finderState.q=e.target.value;const pos=e.target.selectionStart;render();const el=document.getElementById("finderQuery");el?.focus();el?.setSelectionRange(pos,pos);}});
-function finderTabs(ev){return '<div class="tabs">'+[["all","Все участники"],...(finderEnabled(ev)?[["search","Поиск команды"]]:[]),["results","Результаты"]].map(([v,l])=>'<button data-finder-tab="'+v+'" aria-selected="'+(raceView().mode===v)+'">'+l+'</button>').join("")+'</div>';}
+function raceRoster(names, counts){
+ return names.length?'<ul class="race-roster muted tiny" aria-label="Состав команды">'+names.map((name,i)=>
+  '<li>'+esc(name)+(counts?.[i]?" · "+raceCountText(counts[i]):"")+'</li>').join("")+'</ul>':"";
+}
+function finderTabs(ev){return '<div class="tabs race-finder-tabs">'+[["all","Все участники"],...(finderEnabled(ev)?[["search","Поиск команды"]]:[]),["results","Результаты"]].map(([v,l])=>'<button data-finder-tab="'+v+'" aria-selected="'+(raceView().mode===v)+'">'+l+'</button>').join("")+'</div>';}
 function finderExisting(ev,who="me"){return ORDERS.filter(o=>o.event===ev.id&&o.team&&(o.who||"me")===who&&[...ACTIVE_ST,"pending","reserve"].includes(o.status));}
 function finderOwn(ev,t){return !!USER&&(MYTEAMS.some(m=>m.event===ev.id&&m.div===t.div&&String(m.id)===String(t.id)&&m.captain)||finderExisting(ev).some(o=>o.div===t.div&&o.team===t.name));}
 function finderCompatible(ev,t){const d=ev.divisions.find(x=>x.id===t.div),p=ME;if(!d)return false;if(!USER)return true;if(finderOwn(ev,t))return false;if(!p?.dob||!p?.gender)return false;const a=athleteAge(ev,p,d);if((d.g&&d.g!=="any"&&d.g!==p.gender)||(d.min&&a<d.min)||(d.max&&a>d.max)||regConflict(ev,d,"me"))return false;if(d.mix&&(t.memberG||[]).filter(g=>g===p.gender.toLowerCase()).length>=Number(d.mix[p.gender.toLowerCase()]||0))return false;if(ORDERS.some(o=>o.event===ev.id&&o.div===t.div&&o.team===t.name&&(o.who||"me")==="me"&&[...ACTIVE_ST,"pending","reserve"].includes(o.status)))return false;return true;}
@@ -1445,9 +1454,9 @@ function finderScreen(ev,top){
  const title=(n,sub)=>'<div><b>'+esc(n)+'</b><div class="muted small">'+esc(sub)+'</div></div>';
  let content="";
  if(raceView().mode==="all"){
- content='<h2 class="sec">Все участники · '+(D.participants.length+D.teams.reduce((a,t)=>a+t.count,0))+'</h2><div class="finder-list">'+D.participants.filter(t=>matches(t.name,name(t.div))).map(t=>item(title(t.name,name(t.div)),"")).join("")+D.teams.filter(t=>matches(t.name,name(t.div),...t.members)).map(t=>item(title(t.name,name(t.div)+" · "+t.count+"/"+t.size+" · "+t.members.join(" · ")),t.open?teamAction(t):"")).join("")+'</div>';
+ content='<h2 class="sec">Все участники · '+(D.participants.length+D.teams.reduce((a,t)=>a+t.count,0))+'</h2><div class="finder-list">'+D.participants.filter(t=>matches(t.name,name(t.div))).map(t=>item(title(t.name,name(t.div)),"")).join("")+D.teams.filter(t=>matches(t.name,name(t.div),...t.members)).map(t=>item(title(t.name,name(t.div)+" · "+t.count+"/"+t.size)+raceRoster(t.members),t.open?teamAction(t):"")).join("")+'</div>';
  }else{
- content='<div class="card stack finder-highlight"><h2 style="margin:0">Поиск команды</h2><div class="row wrap"><b>'+D.seeking.length+' · ищут команду</b><b>'+open.length+' · открытый набор</b></div>'+finderTelegram(ev)+(USER?'<details class="card"><summary style="cursor:pointer;font-weight:700">'+(finderExisting(ev).length?'Найти другую команду · повторное участие':'Хочу в команду')+'</summary><div class="stack" style="margin-top:12px"><label class="f">Участник<select class="inp" id="finderWho"><option value="me">Я</option>'+(ME.kids||[]).map(k=>'<option value="'+esc(k.id)+'">'+esc(k.last+" "+k.first)+'</option>').join("")+'</select></label><label class="f">Категория<select class="inp" id="finderDiv">'+opts+'</select></label><label class="check"><input type="checkbox" id="finderConsent"> Согласен показать имя и первую букву фамилии в списке поиска.</label><div id="finderRepeatInfo">'+(finderExisting(ev).length?'<div class="rule small">Вы уже участвуете: '+esc(finderExisting(ev).map(o=>o.team).join(", "))+'. Для своей команды используйте «Открыть набор».<label class="check"><input type="checkbox" id="finderRepeat"> Ищу другую команду для повторного участия</label></div>':'')+'</div><button class="btn" data-finder-seek>Разместить заявку</button></div></details>':'<button class="btn" data-finder-seek>Хочу в команду</button>')+caps.map(t=>item(title(t.name,name(t.div)+(mine.some(a=>String(a.team)===String(t.id))?" · Активный набор":" · Ваша команда")),mine.some(a=>String(a.team)===String(t.id))?remove("team:"+t.id):'<button class="btn sm ghost" data-finder-captain="'+t.id+'">Открыть набор</button>')).join("")+'</div><h2 class="sec">Команды со свободными местами</h2><div class="row wrap"><select class="inp" id="finderCategory"><option value="all">Все категории</option>'+ev.divisions.filter(d=>d.type==="team"&&(!USER||open.some(t=>t.div===d.id&&(finderOwn(ev,t)||finderCompatible(ev,t))))).map(d=>'<option value="'+esc(d.id)+'" '+(F.category===d.id?'selected':'')+'>'+esc(name(d.id))+'</option>').join("")+'</select></div>'+(USER?'<div class="muted small">Показаны ваши команды и команды, доступные вам по правилам категории.</div>':'')+'<div class="finder-list">'+(visible.filter(t=>matches(t.name,name(t.div),...t.members)).map(t=>item(title(t.name,name(t.div)+" · "+t.count+"/"+t.size+" · Свободно мест: "+(t.size-t.count)+(t.recruiting?" · Активный набор":"")+" · "+t.members.join(" · ")),teamAction(t))).join("")||'<div class="muted small">Нет открытых команд.</div>')+'</div><h2 class="sec">Атлеты ищут команду</h2><div class="finder-list">'+(D.seeking.filter(t=>matches(t.name,name(t.div))).map(t=>item(title(t.name,name(t.div)),t.mine?remove(t.id):caps.filter(c=>c.div===t.div).map(c=>'<button class="btn sm ghost" data-finder-invite="'+esc(t.id)+'" data-finder-cap="'+c.id+'">Пригласить · '+esc(c.name)+'</button>').join(""))).join("")||'<div class="muted small">Пока нет заявок.</div>')+'</div>';
+ content='<div class="card stack finder-highlight"><h2 style="margin:0">Поиск команды</h2><div class="row wrap"><b>'+D.seeking.length+' · ищут команду</b><b>'+open.length+' · открытый набор</b></div>'+finderTelegram(ev)+(USER?'<details class="card"><summary style="cursor:pointer;font-weight:700">'+(finderExisting(ev).length?'Найти другую команду · повторное участие':'Хочу в команду')+'</summary><div class="stack" style="margin-top:12px"><label class="f">Участник<select class="inp" id="finderWho"><option value="me">Я</option>'+(ME.kids||[]).map(k=>'<option value="'+esc(k.id)+'">'+esc(k.last+" "+k.first)+'</option>').join("")+'</select></label><label class="f">Категория<select class="inp" id="finderDiv">'+opts+'</select></label><label class="check"><input type="checkbox" id="finderConsent"> Согласен показать имя и первую букву фамилии в списке поиска.</label><div id="finderRepeatInfo">'+(finderExisting(ev).length?'<div class="rule small">Вы уже участвуете: '+esc(finderExisting(ev).map(o=>o.team).join(", "))+'. Для своей команды используйте «Открыть набор».<label class="check"><input type="checkbox" id="finderRepeat"> Ищу другую команду для повторного участия</label></div>':'')+'</div><button class="btn" data-finder-seek>Разместить заявку</button></div></details>':'<button class="btn" data-finder-seek>Хочу в команду</button>')+caps.map(t=>item(title(t.name,name(t.div)+(mine.some(a=>String(a.team)===String(t.id))?" · Активный набор":" · Ваша команда")),mine.some(a=>String(a.team)===String(t.id))?remove("team:"+t.id):'<button class="btn sm ghost" data-finder-captain="'+t.id+'">Открыть набор</button>')).join("")+'</div><h2 class="sec">Команды со свободными местами</h2><div class="row wrap"><select class="inp" id="finderCategory"><option value="all">Все категории</option>'+ev.divisions.filter(d=>d.type==="team"&&(!USER||open.some(t=>t.div===d.id&&(finderOwn(ev,t)||finderCompatible(ev,t))))).map(d=>'<option value="'+esc(d.id)+'" '+(F.category===d.id?'selected':'')+'>'+esc(name(d.id))+'</option>').join("")+'</select></div>'+(USER?'<div class="muted small">Показаны ваши команды и команды, доступные вам по правилам категории.</div>':'')+'<div class="finder-list">'+(visible.filter(t=>matches(t.name,name(t.div),...t.members)).map(t=>item(title(t.name,name(t.div)+" · "+t.count+"/"+t.size+" · Свободно мест: "+(t.size-t.count)+(t.recruiting?" · Активный набор":""))+raceRoster(t.members),teamAction(t))).join("")||'<div class="muted small">Нет открытых команд.</div>')+'</div><h2 class="sec">Атлеты ищут команду</h2><div class="finder-list">'+(D.seeking.filter(t=>matches(t.name,name(t.div))).map(t=>item(title(t.name,name(t.div)),t.mine?remove(t.id):caps.filter(c=>c.div===t.div).map(c=>'<button class="btn sm ghost" data-finder-invite="'+esc(t.id)+'" data-finder-cap="'+c.id+'">Пригласить · '+esc(c.name)+'</button>').join(""))).join("")||'<div class="muted small">Пока нет заявок.</div>')+'</div>';
  }
  return {title:null,html:top+'<div class="row wrap" style="margin:10px 0"><input class="inp" id="finderQuery" placeholder="Имя, команда, категория" value="'+esc(F.q)+'"><button class="btn sm ghost" data-finder-refresh>Обновить</button></div>'+content};
 }
@@ -1459,6 +1468,9 @@ function raceBoardScreen(ev){
  const top='<div class="card" style="padding:12px 14px"><button class="selbtn" data-act="evsheet"><div><b>'+esc(ev.name)+'</b><div class="muted tiny">'+esc(dateRange(ev))+'</div></div><span aria-hidden="true">⌄</span></button></div>'+(isRaceEvent(ev)?finderTabs(ev):"");
  if(!isRaceEvent(ev))R.mode="results";
  if(R.mode==="all"||(R.mode==="search"&&finderEnabled(ev)))return finderScreen(ev,top);
+ const actions=isRaceEvent(ev)?'<div class="race-actions"><button class="btn sm ghost" data-finder-tab="'+
+   (R.mode==="heats"?'results">К результатам':'heats">Заходы по времени')+'</button></div>':"";
+ if(R.mode==="heats")return raceHeatsScreen(ev,top+actions);
  if(!data){
    return {title:null,html:top+'<div class="card stack" style="margin-top:12px"><b>Гонка Рекорда</b><div class="muted">'+esc(R.error||"Загружаем результаты и возрастные категории…")+'</div><button class="btn sm" data-racerefresh="'+esc(ev.id)+'">Обновить</button></div>',after:()=>{if(!R.loading&&!R.error)raceLoad(ev.id)}};
  }
@@ -1478,38 +1490,23 @@ function raceBoardScreen(ev){
  const div=R.kind==="kids"?kinds.find(d=>d.id===R.kid):kinds[0];
 
  const option=(value,label,current)=>'<option value="'+esc(value)+'"'+(value===current?' selected':'')+'>'+esc(label)+'</option>';
- const select=(key,label,opts,current,wide=false)=>'<label class="race-filter'+(wide?' race-filter-wide':'')+'"><span>'+esc(label)+'</span><select class="inp" data-race-filter="'+key+'" aria-label="'+esc(label)+'">'+opts.map(([v,t])=>option(v,t,current)).join("")+'</select></label>';
+ const select=(key,label,opts,current)=>'<label class="race-filter"><span>'+esc(label)+'</span><select class="inp" data-race-filter="'+key+'" aria-label="'+esc(label)+'">'+opts.map(([v,t])=>option(v,t,current)).join("")+'</select></label>';
  const kindOpts=formats.map(([k,label])=>[k,label]);
  const levelOpts=levels.map(l=>[l,l==="pro"?"PRO":"OPEN"]);
  const genderOpts=genders.map(g=>[g,({F:"Женщины",M:"Мужчины",X:"Микст"}[g])]);
- const ageOpts=(R.kind==="individual"||R.kind==="pair")?[["all","Все возрасты"],...RACE_AGES.map(([lo,hi])=>[lo+"–"+hi,lo+"–"+hi])]:
-   R.kind==="relay"?[["all","Все возрасты"],["до 40","До 40 лет"],["40+","40 лет и старше"]]:[];
+ const ageOpts=R.kind==="kids"?[]:[["all","Все возрасты"],...(div?.ageGroups||[])
+   .map(group=>[group.label,group.label]).sort((a,b)=>a[0].localeCompare(b[0],"ru",{numeric:true}))];
+ if(!ageOpts.some(([value])=>value===R.age))R.age="all";
  const kidOpts=kinds.map(d=>[d.id,(d.name.match(/\d+[–-]\d+/)||[])[0]||d.name]);
- const head=top+'<div class="race-filters">'+
-   (isRaceEvent(ev)?select("mode","Просмотр",[["results","Результаты"],["heats","Заходы по времени"]],R.mode||"results"):"")+
-   (R.mode==="heats"?'':select("kind","Формат",kindOpts,R.kind)+
-   (levelOpts.length>1?select("level","Категория",levelOpts,R.level):"")+
+ const head=top+actions+'<div class="race-filters">'+
+   select("kind","Формат",kindOpts,R.kind)+
+   (levelOpts.length>1?select("level","Дивизион",levelOpts,R.level):"")+
    (genderOpts.length>1?select("gender","Участники",genderOpts,R.gender):"")+
-   (R.kind==="kids"?select("kid","Возраст",kidOpts,R.kid):ageOpts.length?select("age","Возраст",ageOpts,R.age,true):""))+
+   (R.kind==="kids"?select("kid","Возраст",kidOpts,R.kid):ageOpts.length>1?select("age","Возраст",ageOpts,R.age):"")+
    '</div>';
- if(R.mode==="heats")return raceHeatsScreen(ev,head);
  if(!div)return {title:null,html:head+'<div class="empty">В этом дивизионе пока нет категории.</div>'};
  let rows=div.entries;
- let actualMerged=null;
- if(R.kind==="individual"||R.kind==="pair"){
-   if(R.age!=="all"){
-     let matching=rows.find(row=>row.age!=null&&raceAgeKey(row.age)===R.age);
-     if(!matching){
-       const start=Number(R.age.split("–")[0]);
-       matching=rows.find(row=>{const parts=String(row.ageGroup||"").split("–").map(Number);
-         return parts.length===2&&Number.isFinite(parts[0])&&parts[0]<=start&&parts[1]>=start;});
-     }
-     if(matching){actualMerged=matching.ageGroup;rows=rows.filter(row=>row.ageGroup===actualMerged);}
-     else rows=[];
-   }
- }else if(R.kind==="relay"&&R.age!=="all"){
-   rows=rows.filter(row=>row.ageGroup===R.age);
- }
+ if(R.age!=="all")rows=rows.filter(row=>row.ageGroup===R.age);
  if(R.q.trim()){
    const needle=R.q.trim().toLocaleLowerCase("ru");
    rows=rows.filter(row=>(row.name+" "+row.members.join(" ")).toLocaleLowerCase("ru").includes(needle));
@@ -1518,8 +1515,7 @@ function raceBoardScreen(ev){
  const summary='<div class="race-summary"><div><b>'+div.entries.length+'</b><span>участников / команд</span></div><div><b>'+scoreCount+'</b><span>финишировали</span></div><div><b>'+div.ageGroups.filter(g=>g.established).length+'</b><span>возрастных зачётов</span></div></div>';
  const quorumMsg=!div.categoryEstablished&&div.registrations>0?
    '<div class="rule small">В дивизионе пока меньше двух участников. Итоговый зачёт не считается состоявшимся, но результаты остаются в абсолютной таблице.</div>':"";
- const groupMsg=R.age!=="all"&&actualMerged&&actualMerged!==R.age?
-  '<div class="rule small">Возрастная группа объединена по правилу минимум двух участников. Официальный зачёт: <b>'+esc(actualMerged)+'</b>. Абсолютные места не меняются.</div>':"";
+
  const columns='<div class="race-thead"><span>Место</span><span>Участник / команда</span><span>Время</span></div>';
  const list=rows.length?rows.map((row,i)=>{
    const primary=R.age==="all"?row.absolutePlace:row.agePlace;
@@ -1528,7 +1524,6 @@ function raceBoardScreen(ev){
    const secondaryLabel=secondary!=null?(R.age==="all"?"Возраст: "+secondary:"Абсолют: "+secondary):"";
    const ageText=row.ageGroup?row.ageGroup+(row.ageEstablished===false?" · не состоялась":""):
      row.age!=null?(String(row.age).replace(".",",")+" лет"):"—";
-   const memberLines=row.members.map((name,index)=>esc(name)+(row.races?.[index]? " · "+raceCountText(row.races[index]):""));
    const badges=(ageText!=="—"?'<span class="chip warn">'+esc(ageText)+'</span>':"")+
       (primary===1?'<span class="chip warn" title="Первое место в выбранном зачёте">Рекорд</span>':"")+
       (row.raceCount?'<span class="muted tiny">'+raceCountText(row.raceCount)+'</span>':"");
@@ -1537,7 +1532,7 @@ function raceBoardScreen(ev){
    const target=personal?' data-race-history="'+esc(personal.id)+'"':' data-race-finish="'+esc(row.id)+'" data-race-division="'+esc(div.id)+'"';
    return '<div class="race-result"><span class="race-place">'+main+'</span><div>'+
       (row.seconds==null?name:'<button type="button"'+target+' aria-label="Результат: '+esc(row.name)+'">'+name+'</button>')+
-      (memberLines.length?'<div class="muted tiny">'+memberLines.join(" · ")+'</div>':"")+badges+
+      raceRoster(row.members,row.races)+badges+
       (secondaryLabel?'<div class="muted tiny">'+secondaryLabel+' место</div>':"")+
       (row.status!=="Финишировал"?'<div class="muted tiny">'+esc(row.status)+'</div>':"")+
       '</div><strong class="mono">'+raceFinishTime(row.seconds)+'</strong></div>';
@@ -1548,7 +1543,7 @@ function raceBoardScreen(ev){
   (staff?'<button class="btn sm ghost" data-race-edit="'+esc(ev.id)+'">Ввод результатов</button>':"")+
   (raceExportAllowed?'<button class="btn sm ghost" data-race-export="'+esc(ev.id)+'">Excel · оба зачёта</button>':"")+
   '</div><input class="inp" id="raceQ" placeholder="Найти атлета или команду" value="'+esc(R.q)+'" style="margin:10px 0" autocomplete="off">';
- return {title:null,html:head+toolbar+summary+quorumMsg+groupMsg+'<div class="race-results">'+columns+list+'</div>'};
+ return {title:null,html:head+toolbar+summary+quorumMsg+'<div class="race-results">'+columns+list+'</div>'};
 }
 
 function raceFinishTime(seconds){
@@ -4818,8 +4813,7 @@ document.addEventListener("change", e=>{
   if (["c1","c2","c3","c4","c5","rSize","rAff"].includes(id)){ keepForm(); const y=window.scrollY; render(); window.scrollTo(0,y); }
   if (e.target.dataset && e.target.dataset.raceFilter){
      const R=raceView(), field=e.target.dataset.raceFilter, val=e.target.value;
-     if(field==="mode"){R.mode=val;if(val==="heats")raceHeatsLoad(S.lb.ev);}
-     else if(field==="kind"){R.kind=val;R.age="all";R.q="";}
+     if(field==="kind"){R.kind=val;R.age="all";R.q="";}
      else if(field==="level"){R.level=val;R.age="all";}
      else if(field==="gender"){R.gender=val;R.age="all";}
      else if(field==="age")R.age=val;
