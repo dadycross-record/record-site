@@ -348,6 +348,12 @@ label.f{display:flex;flex-direction:column;gap:6px;font-size:12.5px;color:var(--
 .dob{position:relative;display:grid;grid-template-columns:minmax(0,1fr) 46px;gap:8px}.dobbtn{display:grid;place-items:center}.dobcal{position:absolute;right:0;top:0;width:46px;height:100%;opacity:0;cursor:pointer;border:0;padding:0}.dobcal::-webkit-calendar-picker-indicator{position:absolute;inset:0;width:100%;height:100%;cursor:pointer}
 .resbar{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,240px);gap:8px}@media(max-width:600px){.resbar{grid-template-columns:1fr}}
 /* Organizer results for Record Race */
+.race-splits h2{margin:0 0 8px}
+.race-splits ol{padding:0;margin:10px 0 0;list-style:none;display:grid;gap:12px}
+.race-splits li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;align-items:baseline;font-size:14px}
+.race-splits li>span:first-child{overflow-wrap:anywhere}
+.race-split-track{display:block;grid-column:1/-1;background:var(--line);border-radius:8px;overflow:hidden;height:6px}
+.race-split-track span{display:block;height:100%;background:var(--accent);border-radius:inherit}
 .race-admin-results{min-width:0}
 .race-results-shortcut{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin-bottom:12px}
 .race-results-protocols{margin-bottom:16px}
@@ -1495,7 +1501,8 @@ function raceParticipantOrder(rows, divisions){
  // Stable sort keeps the age order supplied by the roster endpoint within each division.
  return [...rows].sort((a,b)=>order(a.div)-order(b.div)||String(a.div).localeCompare(String(b.div),"ru",{numeric:true}));
 }
-const raceAgeTag=ageGroup=>ageGroup?'<span class="race-age-tag">Возрастная группа: '+esc(ageGroup)+'</span>':"";
+const raceAgeLabel=ageGroup=>ageGroup.replace(/^до\s+(\d+)$/i,"<$1");
+const raceAgeTag=ageGroup=>ageGroup?'<span class="race-age-tag">'+esc(raceAgeLabel(ageGroup))+'</span>':"";
 function finderScreen(ev,top){
  const F=finderState,view=raceView().mode==="all"?"roster":"search",D=F.event===ev.id&&F.view===view?F.data:null;
  if(!D)return {title:null,html:top+'<div class="card stack">'+esc(F.error||"Загружаем участников…")+'<button class="btn sm ghost" data-finder-refresh>Обновить</button></div>',after:()=>{if(!F.error)finderLoad(ev)}};
@@ -1564,7 +1571,7 @@ function raceBoardScreen(ev){
  const levelOpts=levels.map(l=>[l,l==="pro"?"PRO":"OPEN"]);
  const genderOpts=genders.map(g=>[g,({F:"Женщины",M:"Мужчины",X:"Микст"}[g])]);
  const ageOpts=R.kind==="kids"?[]:[["all","Все возрасты"],...(div?.ageGroups||[])
-   .map(group=>[group.label,group.label]).sort((a,b)=>a[0].localeCompare(b[0],"ru",{numeric:true}))];
+   .map(group=>[group.label,raceAgeLabel(group.label)]).sort((a,b)=>a[0].localeCompare(b[0],"ru",{numeric:true}))];
  if(!ageOpts.some(([value])=>value===R.age))R.age="all";
  const kidOpts=kinds.map(d=>[d.id,(d.name.match(/\d+[–-]\d+/)||[])[0]||d.name]);
  const head=top+actions+'<div class="race-filters">'+
@@ -1624,6 +1631,23 @@ function raceCountText(n){
  return n+" "+(!teen&&last===1?"гонка":!teen&&last>=2&&last<=4?"гонки":"гонок");
 }
 const raceFinishRequests=new Map();
+function raceSplitCharts(stages){
+ const valid=value=>Number.isFinite(value)&&value>=0;
+ const runs=stages.map(stage=>stage.run).filter(valid);
+ const stations=stages.map(stage=>stage.stationTime).filter(valid);
+ if(!runs.length&&!stations.length)return "";
+ const chart=(key,title,max,isRun)=>`<section class="card race-splits"><h2>${title}</h2>
+  ${isRun?`<p class="muted small">Средний темп по ${runs.length} из 8 км · <b>${raceFinishTime(Math.round(runs.reduce((sum,value)=>sum+value,0)/runs.length))} /км</b></p>`:""}
+  <ol>${stages.map((stage,i)=>{
+    const value=stage[key], present=valid(value);
+    const label=isRun?`Км ${i+1}`:`${i+1}. ${stage.station || "Станция"}`;
+    const width=present&&max>0?100*value/max:0;
+    return `<li><span>${esc(label)}</span><strong class="mono">${present?raceFinishTime(value)+(isRun?" /км":""):"—"}</strong>
+      <span class="race-split-track" aria-hidden="true"><span style="width:${width}%"></span></span></li>`;
+  }).join("")}</ol></section>`;
+ return (runs.length?chart("run","Темп бега",Math.max(...runs),true):"")+
+  (stations.length?chart("stationTime","Время на станциях",Math.max(...stations),false):"");
+}
 function raceFinishScreen(){
  const {reg,event,division,id}=S.p;
  let payload=reg?raceFinishRequests.get(reg):null;
@@ -1651,8 +1675,8 @@ function raceFinishScreen(){
   '<div class="muted small">'+esc(payload.event)+(row.raceCount?' · '+raceCountText(row.raceCount):'')+'</div>'+
   '<span class="muted small">Итоговое время</span><strong class="mono race-finish-time">'+raceFinishTime(row.seconds)+'</strong>'+
   '<div class="row wrap"><span class="chip neutral">'+esc((row.absolutePlace?row.absolutePlace+'-е место · ':'')+category)+'</span>'+
-  (row.ageGroup?'<span class="chip warn">'+esc(row.ageGroup+(row.agePlace?' · '+row.agePlace+'-е место':''))+'</span>':"")+
-  '</div></div>'+(comparison?'<div class="card"><h2>История гонок</h2>'+comparison+'</div>':"")+'</div>'};
+  (row.ageGroup?'<span class="chip warn">'+esc(raceAgeLabel(row.ageGroup)+(row.agePlace?' · '+row.agePlace+'-е место':''))+'</span>':"")+
+  '</div></div>'+raceSplitCharts(payload.stages||[])+(comparison?'<div class="card"><h2>История гонок</h2>'+comparison+'</div>':"")+'</div>'};
 }
 async function loadRaceFinish(reg){
  raceFinishRequests.set(reg,{loading:true});

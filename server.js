@@ -515,9 +515,11 @@ route('GET', '/api/race/history/:registration', async (req, res, u, body, params
   const division = index.boards.get(event.id).divisions.find(d => d.id === order.div);
   const row = division?.entries.find(r => r.publicId.includes(order.pub));
   if (!row || row.seconds === null) throw new HttpError(404, 'Результат пока не опубликован');
+  const { rows } = await db.query("select protocol->'stages' as stages from race_protocols where event_id=$1 and reg_id=$2", [event.id, order.id]);
   return {
     event: event.name, category: division.name, level: division.level, row,
-    history: index.forRegistration(order.id)
+    history: index.forRegistration(order.id),
+    stages: rows[0]?.stages || []
   };
 });
 
