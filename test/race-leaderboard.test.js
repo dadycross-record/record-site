@@ -1,7 +1,7 @@
 'use strict';
 const test=require('node:test');
 const assert=require('node:assert/strict');
-const {raceBoard,ageOn,ageBand}=require('../lib/race-leaderboard');
+const {raceBoard,raceAgeGroup,ageOn,ageBand}=require('../lib/race-leaderboard');
 const event={
  id:'evmvwkp907',name:'RECORD RACE',date:'2026-12-12',dateEnd:'2026-12-13',
  divisions:[
@@ -79,4 +79,20 @@ test('relay has only under 40 and 40+ categories',()=>{
  assert.equal(r.entries[0].agePlace,null);
  const scored=raceBoard(event,rr,[sc('r0',d,1000)]).divisions.find(x=>x.id===d);
  assert.equal(scored.entries[0].agePlace,1);
+});
+
+test('public roster age labels match standings on the division date',()=>{
+ const pair=event.divisions.find(d=>d.id==='race26-pair-m');
+ const relay=event.divisions.find(d=>d.id==='race26-relay-m');
+ const individual=event.divisions.find(d=>d.id==='race26-ind-f');
+ const first=event.divisions.find(d=>d.id==='race26-first-f');
+ const kids={id:'race26-k8-m',type:'ind'};
+ const membership=[reg('a',pair.id,'2001-12-13',{team:'A'}),reg('b',pair.id,'2001-01-01',{team:'A'})];
+ assert.equal(raceAgeGroup(event,pair,membership),'25–29');
+ assert.equal(raceBoard(event,membership,[]).divisions.find(d=>d.id===pair.id).entries[0].ageGroup,'25–29');
+ assert.equal(raceAgeGroup(event,pair,membership.slice(0,1)),null);
+ assert.equal(raceAgeGroup(event,relay,[38,39,40,43].map(age=>reg('r'+age,relay.id,(2026-age)+'-01-01'))),'40+');
+ assert.equal(raceAgeGroup(event,individual,[reg('i',individual.id,'2001-12-13')]),'16–24');
+ assert.equal(raceAgeGroup(event,kids,[reg('k',kids.id,'2017-12-12')]),'8–9');
+ assert.equal(raceAgeGroup(event,first,[reg('f',first.id,'1990-01-01')]),null);
 });
