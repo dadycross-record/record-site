@@ -1,7 +1,16 @@
 import * as pdf from './pdf.min.mjs';
 import {suggestMatches} from './match.mjs';
 pdf.GlobalWorkerOptions.workerSrc=new URL('./pdf.worker.min.mjs',import.meta.url).href;
-const $=id=>document.getElementById(id);
+const styles=new URL('./style.css',import.meta.url).href;
+const template=`<main><p class="muted" id="event-title">Загрузка заявок…</p>
+<div class="layout"><aside class="panel side"><h2>Загрузка PDF</h2><div class="drop" id="drop"><button id="choose" class="primary" disabled>Выбрать PDF</button><input id="files" class="sr" type="file" accept=".pdf,application/pdf" multiple aria-label="Выбрать PDF" disabled><p class="muted"><small>Один или несколько протоколов</small></p></div><p class="queue muted" id="queue-status" role="status"></p><div id="queue"></div><div class="saved-list" id="saved"></div></aside>
+<section class="panel detail" id="detail" aria-label="Проверка протокола"><p class="muted">Загрузка заявок…</p></section></div></main>
+<dialog id="pdf-dialog"><div class="head"><h2 id="pdf-name">Протокол PDF</h2><form method="dialog"><button>Закрыть</button></form></div><p id="pdf-status" class="muted" role="status"></p><div id="pdf-pages"></div></dialog>`;
+
+export async function mountProtocolImport(host,eventId){
+const root=host.attachShadow({mode:'open'});
+root.innerHTML='<link rel="stylesheet" href="'+styles+'">'+template;
+const $=id=>root.getElementById(id);
 const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const secs=s=>s==null?null:s.split(':').reduce((n,k)=>n*60+Number(k),0);
 const duration=s=>s==null?'—':Math.floor(s/60)+':'+String(s%60).padStart(2,'0');
@@ -76,7 +85,6 @@ async function extract(file){
   return parseLines(lines);
  }finally{await doc.destroy();}
 }
-const eventId=new URL(location.href).searchParams.get('event')||'';
 const apiUrl='/api/admin/race-protocols/'+encodeURIComponent(eventId);
 const fileUrl=regId=>'/api/admin/race-protocol-file/'+encodeURIComponent(eventId)+'/'+encodeURIComponent(regId);
 let error='';
@@ -204,3 +212,7 @@ try{
  $('choose').disabled=false;$('files').disabled=false;
 }catch(e){error=e.message;$('event-title').textContent='Раздел организатора';}
 render();
+}
+
+const standalone=document.querySelector('[data-protocol-standalone]');
+if(standalone)mountProtocolImport(standalone,new URL(location.href).searchParams.get('event')||'');

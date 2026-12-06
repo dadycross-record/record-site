@@ -4,9 +4,6 @@
 <title>RECORD RACE — Импорт протоколов</title><link rel="stylesheet" href="./style.css"></head>
 <body>
 <header><strong>RECORD <b>RACE</b></strong><a class="button" href="/#admin">Панель организатора</a></header>
-<main><h1>Импорт протоколов</h1><p class="muted" id="event-title">Загрузка заявок…</p>
-<div class="layout"><aside class="panel side"><h2>Загрузка PDF</h2><div class="drop" id="drop"><button id="choose" class="primary" disabled>Выбрать PDF</button><input id="files" class="sr" type="file" accept=".pdf,application/pdf" multiple aria-label="Выбрать PDF" disabled><p class="muted"><small>Один или несколько протоколов</small></p></div><p class="queue muted" id="queue-status" role="status"></p><div id="queue"></div><div class="saved-list" id="saved"></div></aside>
-<section class="panel detail" id="detail" aria-label="Проверка протокола"><p class="muted">Загрузка заявок…</p></section></div></main>
-<dialog id="pdf-dialog"><div class="head"><h2 id="pdf-name">Протокол PDF</h2><form method="dialog"><button>Закрыть</button></form></div><p id="pdf-status" class="muted" role="status"></p><div id="pdf-pages"></div></dialog>
+<main><h1>Импорт протоколов</h1><div data-protocol-standalone></div></main>
 <script type="module" src="./app.mjs"></script>
 </body></html>
