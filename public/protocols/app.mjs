@@ -1,0 +1,206 @@
+import * as pdf from './pdf.min.mjs';
+import {suggestMatches} from './match.mjs';
+pdf.GlobalWorkerOptions.workerSrc=new URL('./pdf.worker.min.mjs',import.meta.url).href;
+const $=id=>document.getElementById(id);
+const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const secs=s=>s==null?null:s.split(':').reduce((n,k)=>n*60+Number(k),0);
+const duration=s=>s==null?'—':Math.floor(s/60)+':'+String(s%60).padStart(2,'0');
+const records=[], failed=[];
+let count=0, selected=null, busy=false, event=null, candidates=[], saved=[];
+let previewSequence=0;
+$('pdf-dialog').addEventListener('close',()=>{previewSequence++;$('pdf-pages').replaceChildren();});
+async function preview(file){
+ const request=++previewSequence;
+ $('pdf-name').textContent=file.name;
+ $('pdf-pages').replaceChildren();
+ $('pdf-status').textContent='Открываю PDF…';
+ $('pdf-dialog').showModal();
+ let doc;
+ try{
+  doc=await pdf.getDocument({data:new Uint8Array(await file.arrayBuffer()),isEvalSupported:false}).promise;
+  for(let n=1;n<=doc.numPages&&request===previewSequence;n++){
+   const page=await doc.getPage(n);
+   if(request!==previewSequence)return;
+   const width=page.getViewport({scale:1}).width;
+   const viewport=page.getViewport({scale:Math.min(3,1200/width)});
+   const canvas=document.createElement('canvas');
+   canvas.width=Math.ceil(viewport.width);
+   canvas.height=Math.ceil(viewport.height);
+   canvas.setAttribute('aria-label','Страница '+n);
+   $('pdf-pages').append(canvas);
+   await page.render({canvasContext:canvas.getContext('2d'),viewport}).promise;
+   if(request===previewSequence)$('pdf-status').textContent='';
+  }
+ }catch(e){if(request===previewSequence)$('pdf-status').textContent='Не удалось открыть PDF: '+e.message;}
+ finally{if(doc)await doc.destroy();}
+}
+function parseLines(lines){
+ if(lines.filter(line=>/^№\s*[\p{L}\d-]*\d/iu.test(line)).length>1)throw Error('В одном PDF должно быть не больше одного протокола. Разделите файл на отдельные протоколы.');
+ const id=lines.findIndex(line=>/^№\s*[\p{L}\d-]*\d/iu.test(line));
+ const ident=lines[id]?.match(/^№\s*([\p{L}\d-]+)(?:\s*·\s*(.*))?$/iu);
+ const start=lines.findIndex(line=>/^Старт\s+\d/u.test(line));
+ if(!ident||start<=id+1)throw Error('Не удалось прочитать стартовый номер, имя или время старта.');
+ const name=lines.slice(id+1,start).join(' ');
+ const stages=[],penalties=[];
+ let total=null,penaltyTotal=null,journal='',section='stages';
+ for(const line of lines.slice(start+1)){
+  if(/^Журнал/u.test(line)){journal=line.replace(/^Журнал\s*/u,'');continue;}
+  const entry=line.match(/^(.*?)\s+(\d{1,3}:[0-5]\d(?::[0-5]\d)?)$/u);
+  if(!entry)continue;
+  const [,label,time]=entry;
+  if(/^ОБЩЕЕ ВРЕМЯ$/iu.test(label)){total=secs(time);section='done';continue;}
+  if(/^Штраф$/iu.test(label)){penaltyTotal=secs(time);section='penalties';continue;}
+  if(section==='penalties'){penalties.push({label,time:secs(time)});continue;}
+  if(section==='done')continue;
+  if(/^Бег\s+1\s*км/iu.test(label))stages.push({run:secs(time),station:'',stationTime:null});
+  else if(stages.length&&!stages.at(-1).station)Object.assign(stages.at(-1),{station:label,stationTime:secs(time)});
+ }
+ return {number:ident[1],category:ident[2]||'',name,start:lines[start].replace(/^Старт\s*/u,''),stages,penalties,total,penaltyTotal,journal};
+}
+async function extract(file){
+ const doc=await pdf.getDocument({data:new Uint8Array(await file.arrayBuffer()),isEvalSupported:false}).promise;
+ try{
+  const lines=[];
+  for(let n=1;n<=doc.numPages;n++){
+   const text=await (await doc.getPage(n)).getTextContent();
+   const rows=[];
+   for(const node of text.items){
+    if(!node.str?.trim())continue;
+    const [, , , ,x,y]=node.transform;
+    let row=rows.find(r=>Math.abs(r.y-y)<2);
+    if(!row){row={y,parts:[]};rows.push(row);}
+    row.parts.push({x,text:node.str.trim()});
+   }
+   lines.push(...rows.sort((a,b)=>b.y-a.y).map(r=>r.parts.sort((a,b)=>a.x-b.x).map(p=>p.text).join(' ').replace(/\s+/g,' ')));
+  }
+  return parseLines(lines);
+ }finally{await doc.destroy();}
+}
+const eventId=new URL(location.href).searchParams.get('event')||'';
+const apiUrl='/api/admin/race-protocols/'+encodeURIComponent(eventId);
+const fileUrl=regId=>'/api/admin/race-protocol-file/'+encodeURIComponent(eventId)+'/'+encodeURIComponent(regId);
+let error='';
+let saving=false;
+
+async function request(method,body){
+ const response=await fetch(apiUrl,{method,headers:body?{'Content-Type':'application/json'}:undefined,body:body?JSON.stringify(body):undefined});
+ const data=await response.json();
+ if(!response.ok)throw Error(data.error||'Не удалось выполнить запрос');
+ return data;
+}
+const participantLabel=c=>[c.number&&('№'+c.number),c.name,c.category,c.team].filter(Boolean).join(' · ');
+const labelOf=m=>m.sameNumber&&m.nameMatches?'Номер и ФИО совпали':m.sameNumber&&m.possibleTypo?'Номер совпал · возможна опечатка':m.sameNumber?'Номер совпал · проверьте ФИО':m.nameMatches?'ФИО совпали · номер отличается или ещё не выдан':'Возможна опечатка в ФИО';
+
+function renderQueue(){
+ $('queue-status').textContent=busy?'Читаю PDF…':count?('Файлов: '+count+' · Протоколов: '+records.length):'Очередь пуста';
+ $('queue').innerHTML=records.map((r,i)=>'<button type="button" class="file" data-i="'+i+'" aria-current="'+(r===selected)+'"><b>№'+esc(r.protocol.number)+' · '+esc(r.protocol.name)+'</b><small>'+esc(r.confirmed?'Привязан':r.files.length>1?r.files.length+' файла · один протокол':'Ожидает проверки')+'</small></button>').join('')+failed.map(f=>'<p class="error"><small>'+esc(f)+'</small></p>').join('');
+ $('saved').innerHTML='<h3>Привязанные протоколы</h3>'+(saved.length?saved.map((row,i)=>{
+  const candidate=candidates.find(c=>c.id===row.reg_id);
+  return '<button type="button" class="file" data-saved="'+i+'">'+esc((candidate?.name||row.protocol.name)+' · №'+row.protocol.number)+'</button>';
+ }).join(''):'<p class="muted small">Пока нет</p>');
+}
+function showCandidates(r,matches){
+ const holder=$('candidate-list');
+ if(!holder)return;
+ const q=$('candidate-query').value.toLocaleLowerCase('ru').replace(/ё/g,'е').trim();
+ const items=q?candidates.filter(c=>participantLabel(c).toLocaleLowerCase('ru').replace(/ё/g,'е').includes(q)).slice(0,30):matches.slice(0,10).map(m=>m.candidate);
+ const current=candidates.find(c=>c.id===r.regId);
+ if(current&&!items.some(c=>c.id===current.id))items.unshift(current);
+ holder.innerHTML=items.map(c=>{
+  const match=matches.find(m=>m.candidate.id===c.id);
+  return '<label class="choice"><input type="radio" name="candidate" value="'+esc(c.id)+'" '+(r.regId===c.id?'checked ':'')+(saving?'disabled ':'')+'> <b>'+esc(participantLabel(c))+'</b>'+(match?' <small>'+esc(labelOf(match))+'</small>':'')+'</label>';
+ }).join('')||(q?'<p class="muted">По запросу заявки не найдены.</p>':'');
+}
+function render(){
+ renderQueue();
+ if(!selected){
+  $('detail').innerHTML='<p class="muted">'+esc(error||(event?'Выберите PDF для проверки.':'Загрузка заявок…'))+'</p>';
+  return;
+ }
+ const r=selected,p=r.protocol, matches=suggestMatches(p,candidates);
+ const completed=p.stages.filter(s=>s.run!==null&&s.stationTime!==null).length;
+ const elapsed=p.stages.reduce((n,s)=>n+(s.run??0)+(s.stationTime??0),0);
+ const calc=elapsed+(p.penaltyTotal??p.penalties.reduce((n,x)=>n+(x.time??0),0));
+ const mismatch=p.total!==null&&p.total!==calc;
+ const duplicate=records.some(other=>other!==r&&other.protocol.number===p.number);
+ const agreed=matches.length&&matches[0].rank===0&&matches.filter(m=>m.rank===0).length===1;
+ const candidate=candidates.find(c=>c.id===r.regId);
+ const status=r.confirmed?'Привязан':agreed?'Номер и ФИО совпали':matches.length?'Проверьте варианты':'Совпадений не найдено';
+ $('detail').innerHTML='<div class="head"><div><h2>№'+esc(p.number)+' · '+esc(p.name)+'</h2><small>'+esc([p.category,p.journal&&('Журнал '+p.journal)].filter(Boolean).join(' · '))+'</small></div><span class="tag '+(r.confirmed?'ok':'')+'">'+status+'</span></div>'+
+ '<div class="match"><h3>Привязка к заявке</h3><span class="muted">В PDF:</span> №'+esc(p.number)+' · '+esc(p.name)+
+ (r.confirmed?'<p><span class="muted">На сайте:</span> '+esc(candidate?participantLabel(candidate):'Сохранённая заявка')+'</p>':
+ '<p class="muted">'+(matches.length?'Проверьте ФИО и стартовый номер.':'Совпадений не найдено. Проверьте номер и ФИО или найдите заявку вручную.')+'</p>'+
+ '<label for="candidate-query" class="sr">Найти заявку</label><input id="candidate-query" type="search" placeholder="Поиск по номеру, имени или фамилии"><div id="candidate-list"></div>')+'</div>'+
+ '<div class="stats"><div><small>Старт</small><b>'+esc(p.start)+'</b></div><div><small>Итог из PDF</small><b>'+duration(p.total)+'</b></div><div><small>Сумма со штрафом</small><b>'+duration(calc)+'</b></div><div><small>Этапов в файле</small><b>'+completed+' из 8</b></div></div>'+
+ (mismatch||completed!==8||duplicate?'<div class="notice">'+(mismatch?'Разница с итогом PDF: '+Math.abs(p.total-calc)+' сек. ':'')+(completed!==8?'Протокол неполный. ':'')+(duplicate?'В очереди есть другой протокол на этот номер.':'')+'</div>':'')+
+ '<table class="table"><thead><tr><th>Этап</th><th>Бег 1 км</th><th>Станция</th><th>Время</th></tr></thead><tbody>'+Array.from({length:8},(_,i)=>{
+ const stage=p.stages[i];return '<tr><td>'+(i+1)+'</td><td class="num">'+duration(stage?.run)+'</td><td>'+esc(stage?.station||'—')+'</td><td class="num">'+duration(stage?.stationTime)+'</td></tr>';
+ }).join('')+'</tbody></table>'+
+ '<div class="penalty"><h3>Штрафы</h3><p class="muted">'+(p.penalties.length?p.penalties.map(x=>esc(x.label)+' · +'+duration(x.time)).join('<br>'):p.penaltyTotal?'Общий штраф: +'+duration(p.penaltyTotal):'В файле не указаны')+'</p></div>'+
+ '<div class="actions"><div>'+(r.files.length?r.files.map((file,i)=>'<button type="button" data-pdf="'+i+'">PDF'+(r.files.length>1?' '+(i+1):'')+'</button>').join(''):'<a class="button" href="'+fileUrl(r.regId)+'">Скачать PDF</a>')+'</div>'+
+ (!r.confirmed?'<button class="primary" id="confirm" '+(!r.regId||saving?'disabled':'')+'>'+(saving?'Сохраняю…':'Подтвердить привязку')+'</button>':'')+
+ '</div><p class="muted"><small>Привязка сохраняет протокол. Официальное время вводится отдельно в разделе «Результаты».</small></p><p class="error" role="status">'+esc(r.error||'')+'</p>';
+ if(!r.confirmed){
+  showCandidates(r,matches);
+  $('candidate-query').oninput=()=>showCandidates(r,matches);
+  $('candidate-list').onchange=e=>{
+   r.regId=e.target.value;
+   $('confirm').disabled=saving||!r.regId;
+  };
+  $('confirm').onclick=()=>confirmRecord(r);
+ }
+ $('detail').querySelectorAll('[data-pdf]').forEach(button=>button.onclick=()=>preview(r.files[Number(button.dataset.pdf)]));
+}
+function readPdf(file){
+ return new Promise((resolve,reject)=>{
+  const reader=new FileReader();
+  reader.onload=()=>resolve(String(reader.result).split(',')[1]);
+  reader.onerror=()=>reject(Error('Не удалось прочитать файл'));
+  reader.readAsDataURL(file);
+ });
+}
+async function confirmRecord(r){
+ if(saving||r.confirmed||!r.regId)return;
+ saving=true;r.error='';render();
+ try{
+  const file=r.files[0];
+  const result=await request('POST',{regId:r.regId,protocol:r.protocol,filename:file.name,pdf:await readPdf(file)});
+  saved=[result.saved,...saved.filter(row=>row.reg_id!==r.regId)];
+  r.confirmed=true;
+ }catch(e){r.error=e.message;}
+ finally{saving=false;render();}
+}
+async function importFiles(files){
+ if(!event||busy||saving)return;
+ busy=true;render();
+ for(const file of files){
+  count++;
+  try{
+   if(file.size>512*1024)throw Error('Файл больше 512 КБ.');
+   const protocol=await extract(file);
+   if(protocol.stages.length>8)throw Error('В протоколе больше восьми этапов.');
+   const key=JSON.stringify(protocol);
+   const existing=records.find(item=>item.key===key);
+   if(existing){existing.files.push(file);selected=existing;continue;}
+   const exact=suggestMatches(protocol,candidates).filter(m=>m.rank===0);
+   selected={protocol,key,files:[file],confirmed:false,regId:exact.length===1?exact[0].candidate.id:''};
+   records.push(selected);
+  }catch(e){failed.push(file.name+' — '+e.message);}
+ }
+ busy=false;render();
+}
+$('choose').onclick=()=>$('files').click();
+$('files').onchange=e=>{importFiles([...e.target.files]);e.target.value='';};
+$('queue').onclick=e=>{const b=e.target.closest('[data-i]');if(b){selected=records[Number(b.dataset.i)];render();}};
+$('saved').onclick=e=>{const b=e.target.closest('[data-saved]');if(b){const row=saved[Number(b.dataset.saved)];selected={protocol:row.protocol,files:[],confirmed:true,regId:row.reg_id};render();}};
+for(const name of ['dragenter','dragover'])$('drop').addEventListener(name,e=>{e.preventDefault();$('drop').classList.add('over');});
+for(const name of ['dragleave','drop'])$('drop').addEventListener(name,e=>{e.preventDefault();$('drop').classList.remove('over');});
+$('drop').addEventListener('drop',e=>importFiles([...e.dataTransfer.files]));
+try{
+ if(!/^[A-Za-z0-9_-]{1,100}$/.test(eventId))throw Error('Откройте импорт из раздела «Результаты» нужного старта.');
+ const data=await request('GET');
+ event=data.event;candidates=data.candidates;saved=data.saved;
+ $('event-title').textContent=event;
+ $('choose').disabled=false;$('files').disabled=false;
+}catch(e){error=e.message;$('event-title').textContent='Раздел организатора';}
+render();
