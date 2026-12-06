@@ -90,8 +90,8 @@ const fileUrl=regId=>'/api/admin/race-protocol-file/'+encodeURIComponent(eventId
 let error='';
 let saving=false;
 
-async function request(method,body){
- const response=await fetch(apiUrl,{method,headers:body?{'Content-Type':'application/json'}:undefined,body:body?JSON.stringify(body):undefined});
+async function request(method,body,url=apiUrl){
+ const response=await fetch(url,{method,headers:body?{'Content-Type':'application/json'}:undefined,body:body?JSON.stringify(body):undefined});
  const data=await response.json();
  if(!response.ok)throw Error(data.error||'Не удалось выполнить запрос');
  return data;
@@ -102,10 +102,11 @@ const labelOf=m=>m.sameNumber&&m.nameMatches?'Номер и ФИО совпал�
 function renderQueue(){
  $('queue-status').textContent=busy?'Читаю PDF…':count?('Файлов: '+count+' · Протоколов: '+records.length):'Очередь пуста';
  $('queue').innerHTML=records.map((r,i)=>'<button type="button" class="file" data-i="'+i+'" aria-current="'+(r===selected)+'"><b>№'+esc(r.protocol.number)+' · '+esc(r.protocol.name)+'</b><small>'+esc(r.confirmed?'Привязан':r.files.length>1?r.files.length+' файла · один протокол':'Ожидает проверки')+'</small></button>').join('')+failed.map(f=>'<p class="error"><small>'+esc(f)+'</small></p>').join('');
- $('saved').innerHTML='<h3>Привязанные протоколы</h3>'+(saved.length?saved.map((row,i)=>{
+ $('saved').innerHTML='<label for="saved-protocol"><b>Привязанные протоколы</b></label><select id="saved-protocol" '+(!saved.length||saving?'disabled':'')+'><option value="">'+(saved.length?'Выберите протокол':'Пока нет')+'</option>'+saved.map((row,i)=>{
   const candidate=candidates.find(c=>c.id===row.reg_id);
-  return '<button type="button" class="file" data-saved="'+i+'">'+esc((candidate?.name||row.protocol.name)+' · №'+row.protocol.number)+'</button>';
- }).join(''):'<p class="muted small">Пока нет</p>');
+  const active=selected?.confirmed&&selected.regId===row.reg_id;
+  return '<option value="'+i+'"'+(active?' selected':'')+'>'+esc((i+1)+'. №'+row.protocol.number+' · '+(candidate?.name||row.protocol.name))+'</option>';
+ }).join('')+'</select>';
 }
 function showCandidates(r,matches){
  const holder=$('candidate-list');
@@ -146,7 +147,7 @@ function render(){
  }).join('')+'</tbody></table>'+
  '<div class="penalty"><h3>Штрафы</h3><p class="muted">'+(p.penalties.length?p.penalties.map(x=>esc(x.label)+' · +'+duration(x.time)).join('<br>'):p.penaltyTotal?'Общий штраф: +'+duration(p.penaltyTotal):'В файле не указаны')+'</p></div>'+
  '<div class="actions"><div>'+(r.files.length?r.files.map((file,i)=>'<button type="button" data-pdf="'+i+'">PDF'+(r.files.length>1?' '+(i+1):'')+'</button>').join(''):'<a class="button" href="'+fileUrl(r.regId)+'">Скачать PDF</a>')+'</div>'+
- (!r.confirmed?'<button class="primary" id="confirm" '+(!r.regId||saving?'disabled':'')+'>'+(saving?'Сохраняю…':'Подтвердить привязку')+'</button>':'')+
+ (r.confirmed?'<button type="button" id="delete-protocol" '+(saving?'disabled':'')+'>Удалить протокол</button>':'<button class="primary" id="confirm" '+(!r.regId||saving?'disabled':'')+'>'+(saving?'Сохраняю…':'Подтвердить привязку')+'</button>')+
  '</div><p class="muted"><small>Привязка сохраняет протокол. Официальное время вводится отдельно в разделе «Результаты».</small></p><p class="error" role="status">'+esc(r.error||'')+'</p>';
  if(!r.confirmed){
   showCandidates(r,matches);
@@ -157,6 +158,7 @@ function render(){
   };
   $('confirm').onclick=()=>confirmRecord(r);
  }
+ if(r.confirmed)$('delete-protocol').onclick=()=>deleteRecord(r);
  $('detail').querySelectorAll('[data-pdf]').forEach(button=>button.onclick=()=>preview(r.files[Number(button.dataset.pdf)]));
 }
 function readPdf(file){
@@ -173,8 +175,21 @@ async function confirmRecord(r){
  try{
   const file=r.files[0];
   const result=await request('POST',{regId:r.regId,protocol:r.protocol,filename:file.name,pdf:await readPdf(file)});
-  saved=[result.saved,...saved.filter(row=>row.reg_id!==r.regId)];
+  if(!saved.some(row=>row.reg_id===r.regId))saved.push(result.saved);
   r.confirmed=true;
+ }catch(e){r.error=e.message;}
+ finally{saving=false;render();}
+}
+async function deleteRecord(r){
+ const row=saved.find(item=>item.reg_id===r.regId);
+ if(saving||!row||!window.confirm('Удалить протокол №'+row.protocol.number+' и его PDF? Итоговое время сохранится.'))return;
+ saving=true;r.error='';render();
+ try{
+  await request('DELETE',undefined,apiUrl+'/'+encodeURIComponent(row.reg_id)+'?'+new URLSearchParams({revision:row.revision}));
+  saved=saved.filter(item=>item!==row);
+  const index=records.findIndex(item=>item.confirmed&&item.regId===r.regId);
+  if(index!==-1)records.splice(index,1);
+  if(selected===r)selected=null;
  }catch(e){r.error=e.message;}
  finally{saving=false;render();}
 }
@@ -200,7 +215,12 @@ async function importFiles(files){
 $('choose').onclick=()=>$('files').click();
 $('files').onchange=e=>{importFiles([...e.target.files]);e.target.value='';};
 $('queue').onclick=e=>{const b=e.target.closest('[data-i]');if(b){selected=records[Number(b.dataset.i)];render();}};
-$('saved').onclick=e=>{const b=e.target.closest('[data-saved]');if(b){const row=saved[Number(b.dataset.saved)];selected={protocol:row.protocol,files:[],confirmed:true,regId:row.reg_id};render();}};
+$('saved').onchange=e=>{
+ const row=e.target.value===''?null:saved[Number(e.target.value)];
+ selected=row?{protocol:row.protocol,files:[],confirmed:true,regId:row.reg_id}:null;
+ render();
+ $('saved-protocol').focus();
+};
 for(const name of ['dragenter','dragover'])$('drop').addEventListener(name,e=>{e.preventDefault();$('drop').classList.add('over');});
 for(const name of ['dragleave','drop'])$('drop').addEventListener(name,e=>{e.preventDefault();$('drop').classList.remove('over');});
 $('drop').addEventListener('drop',e=>importFiles([...e.dataTransfer.files]));

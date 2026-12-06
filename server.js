@@ -585,7 +585,7 @@ route('GET','/api/admin/race-protocols/:id',async(req,res,u,body,{id})=>{
   }
   const names=new Map(ev.divisions.map(d=>[d.id,d.name]));
   const candidates=regs.map(r=>({id:r.id,name:displayName(r),number:numbers.get(r.id)||'',category:names.get(r.div_id)||'',team:r.team||''}));
-  const saved=(await db.query('select reg_id,protocol,filename,created_at from race_protocols where event_id=$1 order by created_at desc',[id])).rows;
+  const saved=(await db.query('select reg_id,protocol,filename,created_at::text as revision from race_protocols where event_id=$1 order by created_at,reg_id',[id])).rows;
   return {event:ev.name,candidates,saved};
 });
 route('POST','/api/admin/race-protocols/:id',async(req,res,u,body,{id})=>{
@@ -601,14 +601,23 @@ route('POST','/api/admin/race-protocols/:id',async(req,res,u,body,{id})=>{
   const result=await db.query(
     "insert into race_protocols(event_id,reg_id,fingerprint,protocol,filename,pdf,created_by) "+
     "select $1,id,$3,$4,$5,$6,$7 from registrations where id=$2 and event_id=$1 and status in "+ACTIVE+
-    " on conflict do nothing returning reg_id,protocol,filename,created_at",
+    " on conflict do nothing returning reg_id,protocol,filename,created_at::text as revision",
     [id,regId,fingerprint,JSON.stringify(protocol),filename,pdf,u.email]);
   if(result.rows.length)return {saved:result.rows[0]};
-  const previous=(await db.query('select reg_id,fingerprint,protocol,filename,created_at from race_protocols where event_id=$1 and (reg_id=$2 or fingerprint=$3)',[id,regId,fingerprint])).rows;
+  const previous=(await db.query('select reg_id,fingerprint,protocol,filename,created_at::text as revision from race_protocols where event_id=$1 and (reg_id=$2 or fingerprint=$3)',[id,regId,fingerprint])).rows;
   const same=previous.find(row=>row.reg_id===regId&&row.fingerprint===fingerprint);
   if(same){const {fingerprint:alreadySaved,...saved}=same;return {saved};}
   if(previous.length)throw new HttpError(409,'Протокол уже привязан или у этой заявки есть другой протокол. Сохранённые данные не изменились.');
   throw new HttpError(404,'Действующая заявка на этот старт не найдена');
+});
+route('DELETE','/api/admin/race-protocols/:id/:reg',async(req,res,u,body,{id,reg})=>{
+  need(u,'owner','admin');
+  await raceProtocolEvent(id);
+  const revision=str(new URL(req.url,'http://local').searchParams.get('revision'),80);
+  if(!revision)throw bad('Откройте сохранённый протокол заново');
+  const removed=await db.query('delete from race_protocols where event_id=$1 and reg_id=$2 and created_at::text=$3 returning reg_id',[id,reg,revision]);
+  if(!removed.rows.length)throw new HttpError(409,'Протокол уже удалён или изменился. Обновите страницу.');
+  return {ok:true};
 });
 route('GET','/api/admin/race-protocol-file/:id/:reg',async(req,res,u,body,{id,reg})=>{
   need(u,'owner','admin');
