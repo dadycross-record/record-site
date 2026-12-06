@@ -10,6 +10,7 @@ const { Pool } = require('./lib/pg');
 const { raceBoard, raceAgeGroup, raceRosterAge } = require('./lib/race-leaderboard');
 const { isRace, raceHistory } = require('./lib/race-history');
 const raceHeats = require('./lib/race-heats');
+const { cleanProtocol, cleanPdf } = require('./lib/race-protocol');
 const recordCup = require('./data/record-cup-teams-2026.json');
 const archiveHistory = require('./lib/archive-history');
 const mail = require('./lib/mail');
@@ -146,6 +147,9 @@ function logClientIpShape(req) {
 const SCHEMA = `
 create table if not exists content (id int primary key, data jsonb not null, updated_at timestamptz not null default now(), updated_by text);
 create table if not exists race_heat_plans (event_id text primary key, plan jsonb not null default '{}'::jsonb, updated_at timestamptz not null default now(), updated_by text);
+create table if not exists race_protocols (event_id text not null, reg_id text not null references registrations(id) on delete cascade,
+  fingerprint text not null, protocol jsonb not null, filename text not null, pdf text not null, created_by text not null,
+  created_at timestamptz not null default now(), primary key(event_id,reg_id), unique(event_id,fingerprint));
 create table if not exists users (id bigserial primary key, email text unique not null, created_at timestamptz not null default now(), profile jsonb not null default '{}', kids jsonb not null default '[]');
 create table if not exists team_finder_ads (id text primary key,event_id text not null,user_id bigint not null references users(id) on delete cascade,div_id text not null,who text not null,team_id bigint,name text not null,created_at timestamptz not null default now());
 create table if not exists login_codes (email text primary key, code_hash text not null, expires_at timestamptz not null, attempts int not null default 0, sent_at timestamptz not null default now());
@@ -557,6 +561,63 @@ async function raceHeatView(ev,u){
   return result;
  });
 }
+const raceProtocolEvent = async id => {
+  const event=((await rawContent()).EVENTS||[]).find(e=>e.id===id);
+  if(!isRace(event))throw new HttpError(404,'Гонка не найдена');
+  return event;
+};
+
+route('GET','/api/admin/race-protocols/:id',async(req,res,u,body,{id})=>{
+  need(u,'owner','admin');
+  const ev=await raceProtocolEvent(id);
+  const regs=await raceHeatRegistrations(ev);
+  const plan=(await db.query('select plan from race_heat_plans where event_id=$1',[id])).rows[0]?.plan;
+  const numbers=new Map();
+  // Only previously issued numbers are candidates. Reading this screen never allocates numbers.
+  if(plan){
+    const board=raceHeats.build(ev,regs,raceHeats.settingsFor(ev,plan));
+    for(const entry of Object.values(board.days).flat()){
+      const assigned=plan.assignments?.[entry.key];
+      if(assigned?.number&&plan.published?.[assigned.day]){
+        for(const regId of entry.ids)numbers.set(regId,String(assigned.number));
+      }
+    }
+  }
+  const names=new Map(ev.divisions.map(d=>[d.id,d.name]));
+  const candidates=regs.map(r=>({id:r.id,name:displayName(r),number:numbers.get(r.id)||'',category:names.get(r.div_id)||'',team:r.team||''}));
+  const saved=(await db.query('select reg_id,protocol,filename,created_at from race_protocols where event_id=$1 order by created_at desc',[id])).rows;
+  return {event:ev.name,candidates,saved};
+});
+route('POST','/api/admin/race-protocols/:id',async(req,res,u,body,{id})=>{
+  need(u,'owner','admin');
+  await raceProtocolEvent(id);
+  const regId=str(body.regId,100);
+  if(!regId)throw bad('Выберите заявку');
+  let protocol,pdf;
+  try { protocol=cleanProtocol(body.protocol); pdf=cleanPdf(body.pdf); }
+  catch(e){throw bad(e.message);}
+  const filename=str(body.filename,180)||'protocol.pdf';
+  const fingerprint=sha(JSON.stringify(protocol));
+  const result=await db.query(
+    "insert into race_protocols(event_id,reg_id,fingerprint,protocol,filename,pdf,created_by) "+
+    "select $1,id,$3,$4,$5,$6,$7 from registrations where id=$2 and event_id=$1 and status in "+ACTIVE+
+    " on conflict do nothing returning reg_id,protocol,filename,created_at",
+    [id,regId,fingerprint,JSON.stringify(protocol),filename,pdf,u.email]);
+  if(result.rows.length)return {saved:result.rows[0]};
+  const previous=(await db.query('select reg_id,fingerprint,protocol,filename,created_at from race_protocols where event_id=$1 and (reg_id=$2 or fingerprint=$3)',[id,regId,fingerprint])).rows;
+  const same=previous.find(row=>row.reg_id===regId&&row.fingerprint===fingerprint);
+  if(same){const {fingerprint:alreadySaved,...saved}=same;return {saved};}
+  if(previous.length)throw new HttpError(409,'Протокол уже привязан или у этой заявки есть другой протокол. Сохранённые данные не изменились.');
+  throw new HttpError(404,'Действующая заявка на этот старт не найдена');
+});
+route('GET','/api/admin/race-protocol-file/:id/:reg',async(req,res,u,body,{id,reg})=>{
+  need(u,'owner','admin');
+  const row=(await db.query('select pdf from race_protocols where event_id=$1 and reg_id=$2',[id,reg])).rows[0];
+  if(!row)throw new HttpError(404,'Протокол не найден');
+  res.writeHead(200,{'Content-Type':'application/pdf','Content-Disposition':'attachment; filename="protocol.pdf"','Cache-Control':'no-store'});
+  res.end(Buffer.from(row.pdf,'base64'));
+});
+
 route('GET','/api/race/heats/:id',async(req,res,u,body,params)=>{
  const ev=await raceHeatEvent(params.id);
  return raceHeatView(ev,u);
@@ -2274,7 +2335,7 @@ route('GET', '/api/admin/backups/:id', async (req, res, u, body, p) => {
 });
 
 /* ---------- static files ---------- */
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff': 'font/woff', '.woff2': 'font/woff2',
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff': 'font/woff', '.woff2': 'font/woff2',
   '.txt': 'text/plain; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.ico': 'image/x-icon', '.mp4': 'video/mp4', '.json': 'application/json', '.xml': 'application/xml' };
 const fileCache = new Map();
 function serveStatic(req, res, pathname) {
@@ -2286,7 +2347,7 @@ function serveStatic(req, res, pathname) {
   if (!file.startsWith(PUBLIC + path.sep)) return false;
   let entry = fileCache.get(file);
   if (!entry) {
-    try { const st = fs.statSync(file); if (!st.isFile()) return false; const data = fs.readFileSync(file); entry = { data, gz: /\.(html|css|js|json|svg|txt|xml)$/.test(file) ? zlib.gzipSync(data, { level: 9 }) : null, etag: '"' + st.size.toString(36) + '-' + st.mtimeMs.toString(36) + '"' }; fileCache.set(file, entry); }
+    try { const st = fs.statSync(file); if (!st.isFile()) return false; const data = fs.readFileSync(file); entry = { data, gz: /\.(html|css|m?js|json|svg|txt|xml)$/.test(file) ? zlib.gzipSync(data, { level: 9 }) : null, etag: '"' + st.size.toString(36) + '-' + st.mtimeMs.toString(36) + '"' }; fileCache.set(file, entry); }
     catch (_) { return false; }
   }
   const ext = path.extname(file);
@@ -2458,7 +2519,7 @@ const server = http.createServer(async (req, res) => {
         if (origin && new URL(origin).host !== req.headers.host) throw new HttpError(403, 'Запрос с чужого сайта');
         if (!/^application\/json/.test(req.headers['content-type'] || '') && req.method !== 'DELETE') throw bad('Нужен JSON');
       }
-      const body = ['POST', 'PUT', 'PATCH'].includes(req.method) ? await readBody(req, pathname === '/api/admin/content' ? 40 * 1048576 : pathname === '/api/admin/club-section' ? 4 * 1048576 : pathname === '/api/profile/avatar' ? 300 * 1024 : 64 * 1024) : {};
+      const body = ['POST', 'PUT', 'PATCH'].includes(req.method) ? await readBody(req, pathname === '/api/admin/content' ? 40 * 1048576 : pathname === '/api/admin/club-section' ? 4 * 1048576 : pathname === '/api/profile/avatar' ? 300 * 1024 : pathname.startsWith('/api/admin/race-protocols/') ? 768 * 1024 : 64 * 1024) : {};
       const u = await sessionOf(req);
       const invoke=()=>r.fn(req,res,u,body,pathname.match(r.re).groups||{});
       const audited=req.method!=='GET'&&!pathname.startsWith('/api/auth/')&&!pathname.startsWith('/api/admin/backups')&&!['/api/admin/athletes','/api/admin/athlete','/api/kids/invite/info','/api/account/delete'].includes(pathname);

@@ -3432,7 +3432,7 @@ adminAudit(){return operationsAuditScreen();},
 adminCrewStats(){return crewStatisticsScreen();},
 adminResults(){
   const ev=curEv(); if (!ev) return {title:"Результаты", html:'<div class="empty">Старт не найден</div>'};
-  const raceShortcut=isRaceEvent(ev)?'<div class="card row wrap" style="margin-bottom:14px"><div class="sp"><b>ГОНКА</b><div class="muted tiny">Абсолютный рейтинг и возрастные группы · одно время</div></div><button class="btn sm" data-race-event="'+esc(ev.id)+'">Открыть зачёты гонки</button></div>':"";
+  const raceShortcut=isRaceEvent(ev)?'<div class="card row wrap" style="margin-bottom:14px"><div class="sp"><b>ГОНКА</b><div class="muted tiny">Абсолютный рейтинг и возрастные группы · одно время</div></div><button class="btn sm" data-race-event="'+esc(ev.id)+'">Открыть зачёты гонки</button>'+(canEdit()?'<a class="btn sm ghost" href="/protocols/index.html?event='+encodeURIComponent(ev.id)+'">Импорт протоколов</a>':"")+'</div>':"";
   const R = adm.rq = adm.rq && adm.rq.ev===ev.id ? adm.rq : {ev:ev.id, q:"", div:"", miss:false};
   const owner = S.viewAs==="owner", pts = usesPoints(ev), q = R.q.trim().toLowerCase();
   const paid = ADM.REGS.filter(o=>o.event===ev.id && o.status==="paid");
