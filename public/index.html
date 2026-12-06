@@ -1450,8 +1450,8 @@ function finderTabs(ev){return '<div class="tabs race-finder-tabs">'+[["all","В
 function finderExisting(ev,who="me"){return ORDERS.filter(o=>o.event===ev.id&&o.team&&(o.who||"me")===who&&[...ACTIVE_ST,"pending","reserve"].includes(o.status));}
 function finderOwn(ev,t){return !!USER&&(MYTEAMS.some(m=>m.event===ev.id&&m.div===t.div&&String(m.id)===String(t.id)&&m.captain)||finderExisting(ev).some(o=>o.div===t.div&&o.team===t.name));}
 function finderCompatible(ev,t){const d=ev.divisions.find(x=>x.id===t.div),p=ME;if(!d)return false;if(!USER)return true;if(finderOwn(ev,t))return false;if(!p?.dob||!p?.gender)return false;const a=athleteAge(ev,p,d);if((d.g&&d.g!=="any"&&d.g!==p.gender)||(d.min&&a<d.min)||(d.max&&a>d.max)||regConflict(ev,d,"me"))return false;if(d.mix&&(t.memberG||[]).filter(g=>g===p.gender.toLowerCase()).length>=Number(d.mix[p.gender.toLowerCase()]||0))return false;if(ORDERS.some(o=>o.event===ev.id&&o.div===t.div&&o.team===t.name&&(o.who||"me")==="me"&&[...ACTIVE_ST,"pending","reserve"].includes(o.status)))return false;return true;}
-function raceParticipantOrder(rows, divisions, team=false){
- const ids=team?["pair-m","pair-f","relay-m","relay-f","pair-mix","relay-mix","pair-mpro","pair-fpro"]:["k8-m","k8-f","k10-m","k10-f","k12-m","k12-f","k14-m","k14-f","first-m","first-f","ind-m","ind-f","ind-mpro","ind-fpro","forces"];
+function raceParticipantOrder(rows, divisions){
+ const ids=["k8-m","k8-f","k10-m","k10-f","k12-m","k12-f","k14-m","k14-f","first-m","first-f","ind-m","ind-f","ind-mpro","ind-fpro","forces","pair-m","pair-f","relay-m","relay-f","pair-mix","relay-mix","pair-mpro","pair-fpro"];
  const rank=new Map(ids.map((id,i)=>["race26-"+id,i]));
  const fallback=new Map(divisions.map((d,i)=>[d.id,i]));
  const order=id=>rank.get(id)??(ids.length+(fallback.get(id)??divisions.length));
@@ -1469,15 +1469,16 @@ function finderScreen(ev,top){
  const title=(n,sub)=>'<div><b>'+esc(n)+'</b><div class="muted small">'+esc(sub)+'</div></div>';
  let content="";
  if(raceView().mode==="all"){
-  const participants=raceParticipantOrder(D.participants.filter(t=>matches(t.name,name(t.div))),ev.divisions);
-  const teams=raceParticipantOrder(D.teams.filter(t=>matches(t.name,name(t.div),...t.members)),ev.divisions,true);
+  const participants=D.participants.filter(t=>matches(t.name,name(t.div))).map(t=>({...t,team:false}));
+  const teams=D.teams.filter(t=>matches(t.name,name(t.div),...t.members)).map(t=>({...t,team:true}));
   const groups=new Map();
-  const add=(division,html)=>{
-   if(!groups.has(division))groups.set(division,[]);
-   groups.get(division).push('<div class="race-participant-row">'+html+'</div>');
-  };
-  participants.forEach(t=>add(t.div,'<b>'+esc(t.name)+'</b>'));
-  teams.forEach(t=>add(t.div,'<div>'+title(t.name,t.count+"/"+t.size)+raceRoster(t.members)+'</div>'+(t.open?teamAction(t):"")));
+  for(const t of raceParticipantOrder([...participants,...teams],ev.divisions)){
+   if(!groups.has(t.div))groups.set(t.div,[]);
+   const html=t.team
+    ? '<div>'+title(t.name,t.count+"/"+t.size)+raceRoster(t.members)+'</div>'+(t.open?teamAction(t):"")
+    : '<b>'+esc(t.name)+'</b>';
+   groups.get(t.div).push('<div class="race-participant-row">'+html+'</div>');
+  }
   const categories=Array.from(groups,([division,rows])=>
    '<section class="race-participant-group" data-race-division="'+esc(division)+'"><h3>'+esc(name(division))+'</h3>'+rows.join("")+'</section>'
   ).join("");
