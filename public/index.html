@@ -723,6 +723,13 @@ h2.ch{font-family:var(--f-display);font-weight:800;font-size:clamp(24px,7vw,40px
 .race-participant-group{min-width:0;border:1px solid #F7B100;border-radius:14px;background:var(--surface);padding:0 12px;overflow-wrap:anywhere}
 .race-participant-group h3{margin:0 -12px;padding:12px;color:#F7B100;background:#292212;border-radius:13px 13px 0 0;font-size:15px;line-height:1.35}
 .race-age-tag{display:inline-block;margin:4px 0;padding:3px 7px;border-radius:7px;background:#302512;color:#ffd578;font-size:11px;font-weight:700;line-height:1.3}
+.race-inline{display:flex;align-items:baseline;flex-wrap:wrap;gap:3px 8px;min-width:0;overflow-wrap:anywhere}
+.race-inline>*{min-width:0;max-width:100%}
+.race-inline .race-age-tag,.race-inline .chip{margin:0}
+.race-inline .race-age-tag{white-space:nowrap}
+.race-inline .race-roster{display:flex;flex-wrap:wrap;column-gap:8px;margin:0}
+.race-inline .race-roster li:not(:last-child)::after{content:" ·"}
+.race-finish-heading h2{margin:0;overflow-wrap:anywhere}
 .race-division-title{font-size:16px;line-height:1.3;color:#F7B100;overflow-wrap:anywhere}
 .race-participant-row{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;min-width:0;padding:10px 0;border-top:1px solid var(--line)}
 .race-participant-row>*{min-width:0;max-width:100%}
@@ -1521,8 +1528,8 @@ function finderScreen(ev,top){
   for(const t of raceParticipantOrder([...participants,...teams],ev.divisions)){
    if(!groups.has(t.div))groups.set(t.div,[]);
    const html=t.team
-    ? '<div>'+title(t.name,t.count+"/"+t.size)+raceAgeTag(t.ageGroup)+raceRoster(t.members)+'</div>'+(t.open?teamAction(t):"")
-    : '<div><b>'+esc(t.name)+'</b>'+(t.ageGroup?'<div>'+raceAgeTag(t.ageGroup)+'</div>':"")+'</div>';
+    ? '<div class="race-inline"><b>'+esc(t.name)+'</b>'+raceAgeTag(t.ageGroup)+'<span class="muted small">'+t.count+'/'+t.size+'</span>'+raceRoster(t.members)+'</div>'+(t.open?teamAction(t):"")
+    : '<div class="race-inline"><b>'+esc(t.name)+'</b>'+raceAgeTag(t.ageGroup)+'</div>';
    groups.get(t.div).push('<div class="race-participant-row">'+html+'</div>');
   }
   const categories=Array.from(groups,([division,rows])=>
@@ -1605,11 +1612,11 @@ function raceBoardScreen(ev){
    const name='<b>'+esc(displayedName)+'</b>';
    const personal=ORDERS.find(o=>o.event===ev.id&&row.publicId.includes(o.pub));
    const target=personal?' data-race-history="'+esc(personal.id)+'"':' data-race-finish="'+esc(row.id)+'" data-race-division="'+esc(div.id)+'"';
-   return '<div class="race-result"><span class="race-place">'+main+'</span><div>'+
+   return '<div class="race-result"><span class="race-place">'+main+'</span><div class="race-inline">'+
       (row.seconds==null?name:'<button type="button"'+target+' aria-label="Результат: '+esc(displayedName)+'">'+name+'</button>')+
-      raceRoster(row.displayMembers||row.members,row.races)+badges+
-      (secondaryLabel?'<div class="muted tiny">'+secondaryLabel+' место</div>':"")+
-      (row.status!=="Финишировал"?'<div class="muted tiny">'+esc(row.status)+'</div>':"")+
+      badges+(secondaryLabel?'<span class="muted tiny">'+secondaryLabel+' место</span>':"")+
+      (row.status!=="Финишировал"?'<span class="muted tiny">'+esc(row.status)+'</span>':"")+
+      raceRoster(row.displayMembers||row.members,row.races)+
       '</div><strong class="mono">'+raceFinishTime(row.seconds)+'</strong></div>';
  }).join(""):'<div class="empty">В этой возрастной группе участников или результатов пока нет.</div>';
 
@@ -1671,12 +1678,11 @@ function raceFinishScreen(){
    esc(entry.date+' · '+entry.category+(entry.place?' · '+entry.place+'-е место':'')+change)+'</div></div>'+
    '<strong class="mono">'+raceFinishTime(entry.seconds)+'</strong></div>';
  }).join("");
- return {title:"Результат гонки",html:'<div class="stack"><div class="card stack"><h2>'+esc(row.name)+'</h2>'+
-  '<div class="muted small">'+esc(payload.event)+(row.raceCount?' · '+raceCountText(row.raceCount):'')+'</div>'+
-  '<span class="muted small">Итоговое время</span><strong class="mono race-finish-time">'+raceFinishTime(row.seconds)+'</strong>'+
-  '<div class="row wrap"><span class="chip neutral">'+esc((row.absolutePlace?row.absolutePlace+'-е место · ':'')+category)+'</span>'+
+ return {title:"Результат гонки",html:'<div class="stack"><div class="card stack"><div class="race-inline race-finish-heading"><h2>'+esc(row.name)+'</h2>'+
+  '<span class="muted small">'+esc(payload.event)+(row.raceCount?' · '+raceCountText(row.raceCount):'')+'</span>'+
+  '<span class="chip neutral">'+esc((row.absolutePlace?row.absolutePlace+'-е место · ':'')+category)+'</span>'+
   (row.ageGroup?'<span class="chip warn">'+esc(raceAgeLabel(row.ageGroup)+(row.agePlace?' · '+row.agePlace+'-е место':''))+'</span>':"")+
-  '</div></div>'+raceSplitCharts(payload.stages||[])+(comparison?'<div class="card"><h2>История гонок</h2>'+comparison+'</div>':"")+'</div>'};
+  '</div><span class="muted small">Итоговое время</span><strong class="mono race-finish-time">'+raceFinishTime(row.seconds)+'</strong></div>'+raceSplitCharts(payload.stages||[])+(comparison?'<div class="card"><h2>История гонок</h2>'+comparison+'</div>':"")+'</div>'};
 }
 async function loadRaceFinish(reg){
  raceFinishRequests.set(reg,{loading:true});
