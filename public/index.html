@@ -449,6 +449,8 @@ select.inp{appearance:none;background-image:linear-gradient(45deg,transparent 50
 .foot{margin-top:28px;font-size:12px;color:var(--dim);text-align:center}
 /* organizer panel */
 .stats.flat div{background:var(--surface);border:1px solid var(--line)}
+.org-summary-desktop{display:none}
+@media(min-width:960px){.org-summary-desktop{display:block}.org-summary{grid-template-columns:repeat(4,minmax(0,1fr))}.org-summary>div{min-width:0;height:auto;min-height:74px;padding:8px 4px;overflow-wrap:anywhere}.org-summary span{font-size:10px;letter-spacing:0}.org-summary b{font-size:clamp(13px,1.4vw,20px);height:auto;line-height:1.3}.org-summary>div:last-child b{font-size:clamp(12px,1.3vw,17px)!important}}
 .arow{display:flex;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid var(--line)}
 .arow:last-child{border-bottom:0}
 .arow b{font-size:14.5px}
@@ -1711,7 +1713,7 @@ event(){
 divisions(){
   const ev = EVENTS.find(e=>e.id===S.p.ev), type = S.p.type || "ind";
   const race=isRaceEvent(ev), level=S.who!=="me"?"standard":(S.p.raceLevel||"standard");
-  const proIds=new Set(["race26-ind-fpro","race26-ind-mpro","race26-pair-fpro","race26-pair-mpro"]);
+  const proIds=new Set(["race26-ind-fpro","race26-ind-mpro","race26-pair-fpro","race26-pair-mpro","race26-forces"]);
   const source=ev.divisions.filter(d=>d.type===type);
   const hasPro=race&&source.some(d=>proIds.has(d.id))&&S.who==="me";
   const ds=hasPro?source.filter(d=>level==="pro"?proIds.has(d.id):!proIds.has(d.id)):source;
@@ -2576,6 +2578,7 @@ function admEvRow(e){
   return `<div class="card stack"><div class="row">${statusChip(e.status)}<span class="sp"></span><span class="muted tiny">${e.format==="online"?"Онлайн":"Очный"} · ${e.date?dateRange(e):"без даты"}</span></div>
    <div style="font-family:var(--f-display);font-weight:600;font-size:16px;text-transform:uppercase">${esc(e.name||"Без названия")}</div>
    <div class="muted small">${e.divisions.length} категорий · ${taken} записано${e.status==="open"?` · регистрация до ${dShort(e.regTo)}`:""}${nNew?` · <b style="color:var(--accent)">${nNew} ${nNew===1?"заявка ждёт":"заявок ждут"} оплаты</b>`:""}</div>
+   ${canEdit()?`<div class="org-summary-desktop">${peopleSummary(ADM.REGS.filter(o=>o.event===e.id))}</div>`:""}
    <div class="row wrap"><button class="btn sm" data-adm-ev="${e.id}">Изменить</button><button class="btn sm ghost" data-adm-people="${e.id}">Участники</button><button class="btn sm ghost" data-adm-res="${e.id}">Результаты</button></div></div>`;
 }
 const ROLE_L = {owner:"Владелец",admin:"Организатор",head_judge:"Главный судья",judge:"Судья",athlete:"Участник"};
@@ -3216,6 +3219,7 @@ adminEvent(){
   const stHint = {draft:"Черновик видите только вы.",open:"Старт виден в приложении, запись открыта до даты окончания регистрации.",live:"Старт идёт: открыт лидерборд, для онлайн-стартов — сдача результатов.",ended:"Регистрация и сдача закрыты, лидерборд остаётся."}[adm.st];
   return {title: ev.name || "Новый старт", html:`<div class="stack">
     ${EVENTS.some(e=>e.id===ev.id)?`<div class="row wrap" style="gap:8px"><button class="btn sm" data-adm-people="${ev.id}">Участники и заявки</button><button class="btn sm ghost" data-lbev="${ev.id}">Лидерборд</button>${isRaceEvent(ev)?`<button class="btn sm" data-race-event="${ev.id}">🏁 ГОНКА · зачёты</button><button class="btn sm ghost" data-race-manage="${ev.id}">Заходы · управление</button>`:""}</div>`:""}
+    ${canEdit()&&EVENTS.some(e=>e.id===ev.id)?`<div class="org-summary-desktop">${peopleSummary(ADM.REGS.filter(o=>o.event===ev.id))}</div>`:""}
     <h2 class="sec" style="margin-top:0">Основное</h2>
     <label class="f">Название<input class="inp ${E.name?"err":""}" id="aName" value="${esc(ev.name)}" placeholder="Например, Детская Гонка Рекорда"></label>${fErr(E.name)}
     <div class="card stack"><b>Поиск команды</b><label class="check"><input type="checkbox" id="aFinder" ${finderCfg(ev).enabled?"checked":""}> Включить поиск команды</label><label class="f">Ссылка Telegram (пусто — скрыть)<input class="inp" id="aFinderTg" type="url" value="${esc(finderCfg(ev).telegram)}" placeholder="https://t.me/..."></label></div>
@@ -3419,7 +3423,7 @@ adminPeople(){
       ${regs.length ? regTable(ev, regs) : '<div class="empty">Заявок пока нет</div>'}
       <div class="row wrap" style="margin-top:12px"><button class="btn sm ghost" data-act="regcsv" ${regs.length?"":"disabled"}>Скачать заявки для Excel</button></div>`
     : t==="crew" ? crewTab(ev, crew) : peopleStats(ev, regs);
-  return {title:"Участники", html:`<div class="muted small" style="margin-bottom:10px">${esc(ev.name)} · ${ev.date?dHuman(ev.date):""}</div>${tabs}${body}`};
+  return {title:"Участники", html:`<div class="muted small" style="margin-bottom:10px">${esc(ev.name)} · ${ev.date?dHuman(ev.date):""}</div>${tabs}${t!=="stats"&&canEdit()?`<div class="org-summary-desktop" style="margin-bottom:14px">${peopleSummary(regs)}</div>`:""}${body}`};
 }
 });
 
@@ -4291,15 +4295,19 @@ function divAthletes(ev, d, regs){
   }).join("");
   return `<div class="divathlist">${activeRows}${rest.length?`<div class="muted tiny" style="margin:10px 0 4px">Не участвуют · ${rest.length}</div>${rest.map(row).join("")}`:""}</div>`;
 }
-function peopleStats(ev, regs){
+function peopleSummary(regs){
   const act = regs.filter(o=>ACTIVE_ST.includes(o.status)), paidL = act.filter(o=>o.status==="paid"), newL = act.filter(o=>o.status==="new");
   const sum = act.reduce((a,o)=>a+(o.paid||0),0), due = newL.reduce((a,o)=>a+(o.due||0),0);
+  return `<div class="stats flat s4 org-summary" style="margin-top:0"><div><b>${act.length}</b><span>Участников</span></div><div><b>${paidL.length}</b><span>Оплатили</span></div><div><b class="${newL.length?"acc":""}">${newL.length}</b><span>Ждут оплаты${due?` · ${fmtRub(due)}`:""}</span></div><div><b style="font-size:17px">${fmtRub(sum)}</b><span>Получено</span></div></div>`;
+}
+function peopleStats(ev, regs){
+  const act = regs.filter(o=>ACTIVE_ST.includes(o.status)), paidL = act.filter(o=>o.status==="paid");
   const byDiv = d => act.filter(o=>o.div===d.id), paidDiv = d => byDiv(d).filter(o=>o.status==="paid").length;
   const sizes = {}; act.forEach(o=>{ if (o.size) sizes[o.size]=(sizes[o.size]||0)+1; });
   const SZ = ["104","110","116","122","128","134","140","146","152","158","164","XS","S","M","L","XL","XXL","3XL"], szKeys = Object.keys(sizes).sort((a,b)=>(SZ.indexOf(a)+1||99)-(SZ.indexOf(b)+1||99));
   const other = regs.filter(o=>!ACTIVE_ST.includes(o.status));
   const oc = k => other.filter(o=>o.status===k).length;
-  return `<div class="stats flat s4" style="margin-top:0"><div><b>${act.length}</b><span>Участников</span></div><div><b>${paidL.length}</b><span>Оплатили</span></div><div><b class="${newL.length?"acc":""}">${newL.length}</b><span>Ждут оплаты${due?` · ${fmtRub(due)}`:""}</span></div><div><b style="font-size:17px">${fmtRub(sum)}</b><span>Получено</span></div></div>
+  return `${peopleSummary(regs)}
     <h2 class="sec">По категориям</h2>
     <div class="card tbl-wrap"><table class="tbl"><thead><tr><th>Категория</th><th class="num">Записано</th><th class="num">Оплатили</th><th class="num c-hide">Мест</th></tr></thead><tbody>
     ${ev.divisions.map(d=>`<tr class="divrow${adm.divOpen===d.id?" open":""}" data-divopen="${d.id}" title="Показать атлетов категории"><td><span class="divname">${esc(d.name)}</span> <span class="muted tiny">${adm.divOpen===d.id?"▲":"▼"}</span><div class="muted tiny">${ageLabel(d,ev)}</div><div class="minibar"><i style="width:${Math.min(100,Math.round(d.taken/(d.limit||1)*100))}%"></i></div></td><td class="num">${byDiv(d).length}${d.type==="team"?`<div class="muted tiny">${d.taken} ком.</div>`:""}</td><td class="num">${paidDiv(d)}</td><td class="num c-hide">${d.limit||"—"}</td></tr>${adm.divOpen===d.id?`<tr class="divlist"><td colspan="4">${divAthletes(ev, d, regs)}</td></tr>`:""}`).join("")}
