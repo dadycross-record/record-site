@@ -1469,7 +1469,8 @@ function raceParticipantOrder(rows, divisions){
  const rank=new Map(ids.map((id,i)=>["race26-"+id,i]));
  const fallback=new Map(divisions.map((d,i)=>[d.id,i]));
  const order=id=>rank.get(id)??(ids.length+(fallback.get(id)??divisions.length));
- return [...rows].sort((a,b)=>order(a.div)-order(b.div)||String(a.div).localeCompare(String(b.div),"ru",{numeric:true})||String(a.name||"").localeCompare(String(b.name||""),"ru",{sensitivity:"base",numeric:true}));
+ // Stable sort keeps the age order supplied by the roster endpoint within each division.
+ return [...rows].sort((a,b)=>order(a.div)-order(b.div)||String(a.div).localeCompare(String(b.div),"ru",{numeric:true}));
 }
 const raceAgeTag=ageGroup=>ageGroup?'<span class="race-age-tag">Возрастная группа: '+esc(ageGroup)+'</span>':"";
 function finderScreen(ev,top){
