@@ -8,6 +8,7 @@ const https = require('https');
 const zlib = require('zlib');
 const { Pool } = require('./lib/pg');
 const { raceBoard, raceAgeGroup, raceRosterAge } = require('./lib/race-leaderboard');
+const { raceStageResults } = require('./lib/race-stage-results');
 const { isRace, raceHistory } = require('./lib/race-history');
 const raceHeats = require('./lib/race-heats');
 const { cleanProtocol, cleanPdf } = require('./lib/race-protocol');
@@ -515,11 +516,23 @@ route('GET', '/api/race/history/:registration', async (req, res, u, body, params
   const division = index.boards.get(event.id).divisions.find(d => d.id === order.div);
   const row = division?.entries.find(r => r.publicId.includes(order.pub));
   if (!row || row.seconds === null) throw new HttpError(404, 'Результат пока не опубликован');
-  const { rows } = await db.query("select protocol->'stages' as stages from race_protocols where event_id=$1 and reg_id=$2", [event.id, order.id]);
+  const categoryRegs = registrations.filter(reg => reg.event_id === event.id && reg.div_id === division.id);
+  const ownPubs = new Set(row.publicId);
+  const ownRegs = categoryRegs.filter(reg => ownPubs.has(reg.pub)).map(reg => reg.id);
+  let stages = [];
+  if (ownRegs.length) {
+    const { rows } = await db.query(`select p.reg_id, p.protocol->'stages' as stages
+      from race_protocols p join registrations r on r.id=p.reg_id
+      where p.event_id=$1 and r.div_id=$2 and exists (
+        select 1 from race_protocols own where own.event_id=p.event_id and own.reg_id in
+          (select jsonb_array_elements_text($3::jsonb))
+      ) order by p.created_at,p.reg_id`, [event.id, division.id, JSON.stringify(ownRegs)]);
+    stages = raceStageResults(row, division.entries, categoryRegs, rows);
+  }
   return {
     event: event.name, category: division.name, level: division.level, row,
     history: index.forRegistration(order.id),
-    stages: rows[0]?.stages || []
+    stages
   };
 });
 

@@ -348,12 +348,29 @@ label.f{display:flex;flex-direction:column;gap:6px;font-size:12.5px;color:var(--
 .dob{position:relative;display:grid;grid-template-columns:minmax(0,1fr) 46px;gap:8px}.dobbtn{display:grid;place-items:center}.dobcal{position:absolute;right:0;top:0;width:46px;height:100%;opacity:0;cursor:pointer;border:0;padding:0}.dobcal::-webkit-calendar-picker-indicator{position:absolute;inset:0;width:100%;height:100%;cursor:pointer}
 .resbar{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,240px);gap:8px}@media(max-width:600px){.resbar{grid-template-columns:1fr}}
 /* Organizer results for Record Race */
-.race-splits h2{margin:0 0 8px}
-.race-splits ol{padding:0;margin:10px 0 0;list-style:none;display:grid;gap:12px}
-.race-splits li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;align-items:baseline;font-size:14px}
-.race-splits li>span:first-child{overflow-wrap:anywhere}
-.race-split-track{display:block;grid-column:1/-1;background:var(--line);border-radius:8px;overflow:hidden;height:6px}
+.race-finish-summary{text-align:center;gap:8px}
+.race-finish-places,.race-finish-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.race-finish-places>div,.race-finish-metrics>div{background:var(--surface-2);border-radius:10px;padding:8px;min-width:0}
+.race-finish-places b,.race-finish-metrics b{display:block;font-size:20px}
+.race-finish-places>div:nth-child(2) b,.race-finish-pace b{color:var(--accent)}
+.race-finish-metrics .race-finish-pace{grid-column:1/-1;background:#302512}
+.race-splits summary{cursor:pointer;list-style:none;display:flex;justify-content:space-between;align-items:center;gap:8px;text-align:left;white-space:normal}
+.race-splits summary::-webkit-details-marker{display:none}
+.race-splits[open] summary span{transform:rotate(90deg)}
+.race-splits fieldset{margin:14px 0 8px;padding:0;border:0;display:flex;flex-wrap:wrap;gap:6px;min-width:0}
+.race-splits label{cursor:pointer;padding:6px 10px;border:1px solid var(--line);border-radius:20px}
+.race-splits label:has(input:checked){background:var(--accent);color:var(--accent-ink)}
+.race-splits label:focus-within{outline:2px solid currentColor}
+.race-splits input{position:absolute;inline-size:1px;block-size:1px;clip-path:inset(50%)}
+.race-splits:has(input[value="run"]:checked) .race-stage-station,
+.race-splits:has(input[value="station"]:checked) .race-stage-run{display:none}
+.race-stage-line{display:grid;grid-template-columns:minmax(0,1fr) 58px 34px 42px;gap:6px;align-items:center;border-bottom:1px solid var(--line);padding:7px 0;font-size:12px}
+.race-stage-line>*{min-width:0;overflow-wrap:anywhere}
+.race-stage-line>*:not(:first-child){text-align:right}
+.race-stage-station>span:last-child{color:var(--accent);font-weight:700}
+.race-split-track{display:block;background:var(--line);border-radius:8px;overflow:hidden;height:5px;margin-top:4px}
 .race-split-track span{display:block;height:100%;background:var(--accent);border-radius:inherit}
+.race-stage-run .race-split-track span{background:var(--muted)}
 .race-admin-results{min-width:0}
 .race-results-shortcut{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin-bottom:12px}
 .race-results-protocols{margin-bottom:16px}
@@ -1638,22 +1655,31 @@ function raceCountText(n){
  return n+" "+(!teen&&last===1?"гонка":!teen&&last>=2&&last<=4?"гонки":"гонок");
 }
 const raceFinishRequests=new Map();
-function raceSplitCharts(stages){
- const valid=value=>Number.isFinite(value)&&value>=0;
+function raceSplitDashboard(stages,ageGroup){
+ const valid=value=>Number.isFinite(value)&&value>0;
  const runs=stages.map(stage=>stage.run).filter(valid);
  const stations=stages.map(stage=>stage.stationTime).filter(valid);
  if(!runs.length&&!stations.length)return "";
- const chart=(key,title,max,isRun)=>`<section class="card race-splits"><h2>${title}</h2>
-  ${isRun?`<p class="muted small">Средний темп по ${runs.length} из 8 км · <b>${raceFinishTime(Math.round(runs.reduce((sum,value)=>sum+value,0)/runs.length))} /км</b></p>`:""}
-  <ol>${stages.map((stage,i)=>{
-    const value=stage[key], present=valid(value);
-    const label=isRun?`Км ${i+1}`:`${i+1}. ${stage.station || "Станция"}`;
-    const width=present&&max>0?100*value/max:0;
-    return `<li><span>${esc(label)}</span><strong class="mono">${present?raceFinishTime(value)+(isRun?" /км":""):"—"}</strong>
-      <span class="race-split-track" aria-hidden="true"><span style="width:${width}%"></span></span></li>`;
-  }).join("")}</ol></section>`;
- return (runs.length?chart("run","Темп бега",Math.max(...runs),true):"")+
-  (stations.length?chart("stationTime","Время на станциях",Math.max(...stations),false):"");
+ const sum=values=>values.reduce((total,value)=>total+value,0);
+ const maxRun=Math.max(0,...runs),maxStation=Math.max(0,...stations);
+ const stageLine=(label,value,max,isRun,categoryPlace,agePlace)=>`<div class="race-stage-line race-stage-${isRun?"run":"station"}" role="row">
+   <span role="cell"><b>${esc(label)}</b><span class="race-split-track" aria-hidden="true"><span style="width:${valid(value)?100*value/max:0}%"></span></span></span>
+   <span role="cell" class="mono">${valid(value)?raceFinishTime(value):"—"}</span><span role="cell">${categoryPlace??"—"}</span><span role="cell">${agePlace??"—"}</span></div>`;
+ const filters=[["all","Все этапы"],["run","Бег"],["station","Станции"]];
+ const ageLabel=ageGroup?raceAgeLabel(ageGroup):"Возраст";
+ return `<div class="race-finish-metrics small">
+   <div><span class="muted">Бег · ${runs.length} из 8 км</span><b>${runs.length?raceFinishTime(sum(runs)):"—"}</b></div>
+   <div><span class="muted">Станции · ${stations.length} из 8</span><b>${stations.length?raceFinishTime(sum(stations)):"—"}</b></div>
+   ${runs.length?`<div class="race-finish-pace"><span class="muted">Средний темп бега</span><b>${raceFinishTime(Math.round(sum(runs)/runs.length))} /км</b></div>`:""}</div>
+   <details class="race-splits"><summary class="btn block">Километры и станции <span aria-hidden="true">›</span></summary>
+   <fieldset aria-label="Показать этапы">${filters.map(([id,label])=>`<label><input type="radio" name="race-stage-filter" value="${id}" ${id==="all"?"checked":""}>${label}</label>`).join("")}</fieldset>
+   <div role="table" aria-label="Время и места по этапам">
+   <div class="race-stage-line muted" role="row"><span role="columnheader">Этап</span><span role="columnheader">Время</span><span role="columnheader" aria-label="В категории">Кат.</span><span role="columnheader" aria-label="По возрасту">${esc(ageLabel)}</span></div>
+   ${Array.from({length:8},(_,i)=>{
+     const stage=stages[i]||{};
+     return stageLine(`Км ${i+1}`,stage.run,maxRun,true)+stageLine(`${i+1}. ${stage.station || "Станция"}`,stage.stationTime,maxStation,false,stage.categoryPlace,stage.agePlace);
+   }).join("")}</div>
+   <p class="muted tiny" style="margin-top:8px">Места по станциям рассчитаны среди финишировавших с указанным временем на этой станции.</p></details>`;
 }
 function raceFinishScreen(){
  const {reg,event,division,id}=S.p;
@@ -1678,11 +1704,16 @@ function raceFinishScreen(){
    esc(entry.date+' · '+entry.category+(entry.place?' · '+entry.place+'-е место':'')+change)+'</div></div>'+
    '<strong class="mono">'+raceFinishTime(entry.seconds)+'</strong></div>';
  }).join("");
- return {title:"Результат гонки",html:'<div class="stack"><div class="card stack"><div class="race-inline race-finish-heading"><h2>'+esc(row.name)+'</h2>'+
-  '<span class="muted small">'+esc(payload.event)+(row.raceCount?' · '+raceCountText(row.raceCount):'')+'</span>'+
-  '<span class="chip neutral">'+esc((row.absolutePlace?row.absolutePlace+'-е место · ':'')+category)+'</span>'+
-  (row.ageGroup?'<span class="chip warn">'+esc(raceAgeLabel(row.ageGroup)+(row.agePlace?' · '+row.agePlace+'-е место':''))+'</span>':"")+
-  '</div><span class="muted small">Итоговое время</span><strong class="mono race-finish-time">'+raceFinishTime(row.seconds)+'</strong></div>'+raceSplitCharts(payload.stages||[])+(comparison?'<div class="card"><h2>История гонок</h2>'+comparison+'</div>':"")+'</div>'};
+ const ageLabel=row.ageGroup?raceAgeLabel(row.ageGroup):"";
+ return {title:"Результат гонки",html:`<div class="stack"><div class="card stack race-finish-summary">
+  <div class="race-inline race-finish-heading"><h2>${esc(row.displayName||row.name)}</h2><span class="muted small">${esc([payload.event,category,ageLabel].filter(Boolean).join(" · "))}</span></div>
+  <span class="muted small">Официальное время</span><strong class="mono race-finish-time">${raceFinishTime(row.seconds)}</strong>
+  ${row.absolutePlace||row.agePlace?`<div class="race-finish-places small">
+    ${row.absolutePlace?`<div><b>${row.absolutePlace}-е</b><span class="muted">В категории</span></div>`:""}
+    ${row.agePlace?`<div><b>${row.agePlace}-е</b><span class="muted">В зачёте ${esc(ageLabel)}</span></div>`:""}
+  </div>`:""}
+  ${raceSplitDashboard(payload.stages||[],row.ageGroup)}</div>
+  ${comparison?`<div class="card"><h2>История гонок</h2>${comparison}</div>`:""}</div>`};
 }
 async function loadRaceFinish(reg){
  raceFinishRequests.set(reg,{loading:true});
