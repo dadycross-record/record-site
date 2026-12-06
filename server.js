@@ -1329,14 +1329,14 @@ route('GET', '/api/admin/state', async (req, res, u) => {
     return { role: u.role, HEAD_EVENTS:headEvents, PENDING: pending.filter(s=>u.role==='judge'||headEvents.includes(s.event)), DRAFT_RESULTS:Object.fromEntries(Object.entries(DRAFT_RESULTS).filter(([k])=>u.role==='judge'||headEvents.includes(k.split(/[:@]/)[0]))), SCORES: (await db.query('select id, reg_id, workout_id, value, state from scores')).rows.map(scoreOut).filter(s=>u.role==='judge'||rr.some(r=>r.id===s.reg&&headEvents.includes(r.event_id))),
       REGS: rr.filter(r=>u.role==='judge'||headEvents.includes(r.event_id)).map(r => ({ id: r.id, pub: r.pub, event: r.event_id, div: r.div_id, person: { first: r.person.first, last: r.person.last, gender: r.person.gender }, team: r.team, status: r.status, role: r.team_role })) };
   }
-  const c = await rawContent();
+  const promos = (await db.query("select data->'PROMOS' as promos from content where id=1")).rows[0]?.promos || [];
   const used = await promoUsed();
   const staff = (await db.query('select email, name, role from staff order by created_at')).rows;
   const leads = (await db.query('select * from leads order by created_at desc')).rows;
   const regs = (await db.query('select r.*, u.email, (t.id is not null) is_cap from registrations r left join users u on u.id=r.user_id left join teams t on t.captain_reg=r.id order by r.created_at')).rows;
   return {
     role: u.role, HEAD_EVENTS:headEvents,
-    PROMOS: (c.PROMOS || []).map(p => ({ ...p, used: used[p.code] || 0 })),
+    PROMOS: promos.map(p => ({ ...p, used: used[p.code] || 0 })),
     ACCESS: [{ email: u.role === 'owner' ? u.email : '', name: 'Владелец', role: 'owner' }, ...staff],
     CLUB_LEADS: leads.map(l => ({ id: l.id, date: new Date(l.created_at.getTime() + 8 * 3600e3).toISOString().slice(0, 10), name: l.name, phone: l.phone, dir: l.dir, who: l.who, age: l.age, time: l.pref_time, status: l.status })),
     REGS: regs.map(r => ({ ...orderOut(r), email: r.email || '', captain: !!r.is_cap })),
