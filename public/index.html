@@ -2883,6 +2883,14 @@ document.getElementById("imgIn").addEventListener("change", async e=>{
   } catch(_){ toast("Не получилось открыть картинку. Попробуйте JPG"); }
 });
 function adminClick(t, ds){
+  if(!fullContentReady&&(ds.act==="anew"||ds.act==="akids"||ds.apromodel!==undefined)){
+    if(!fullContentTask){
+      const route=S.route, params=S.p;
+      loadFullContent().then(()=>{if(fullContentReady&&S.route===route&&S.p===params)adminClick(t,ds);})
+        .catch(err=>toast(err.message||"Не удалось загрузить данные редактора"));
+    }
+    return true;
+  }
   if (ds.act==="accessReload"){updateAccess("list");return true;}
   if (ds.act==="accessSearch"){updateAccess("search");return true;}
   if (ds.act==="accessAssign"){updateAccess("assign");return true;}
@@ -3868,17 +3876,24 @@ function markMe(){
   Object.values(allResults()).forEach(rows=>rows.forEach(r=>{ r.me = (r.k||[]).some(k=>mine.has(k)); }));
 }
 let fullContentReady=false, fullContentTask=null, fullContentError="";
+let adminReady=false, adminTask=null, adminError="";
+const FULL_CONTENT_ROUTES=["adminEvent","adminDiv","adminWod","adminSch","adminPromo"];
+function loadFullContent(){
+  return fullContentTask ??= loadContent(true).finally(()=>{fullContentTask=null;});
+}
 let lastContentTag="", lastSessionSnapshot="";
 async function loadContent(forceFull=false, background){
-  const full=forceFull||(canEdit()&&fullContentReady);
+  const hadFullContent=fullContentReady;
+  const full=forceFull||(!background&&canEdit()&&hadFullContent);
   let tag="";
   const c=await api("GET",full?"/api/content":"/api/content?compact=2",undefined,background?.signal,response=>{
     tag=response.headers.get("ETag")||"";
     return !background||(background.valid()&&(!tag||tag!==lastContentTag));
   });
   if(!c||(background&&!background.valid()))return false;
-  // A public refresh started before opening the editor must never overwrite full document data.
-  if(!full&&fullContentReady)return false;
+  // A public refresh may discard the editor snapshot only if it was already
+  // loaded when the refresh started and has no unsaved edits.
+  if(!full&&fullContentReady&&(!background||!hadFullContent||persist.busy||contentJson()!==persist.last))return false;
   lastContentTag=tag;
   fullContentReady=full;
   EVENTS.splice(0, EVENTS.length, ...(c.EVENTS||[]));
@@ -3903,7 +3918,6 @@ async function loadSession(background){
   ARCHIVE_HISTORY = Array.isArray(s.archivedHistory) ? s.archivedHistory : [];
   S.viewAs = USER ? USER.role : "guest";
   markMe();
-  if (!background&&USER&&(["owner","admin","judge"].includes(USER.role)||(USER.headEvents||[]).length)) await loadAdmin();
   return true;
 }
 async function loadAdmin(){
@@ -3911,6 +3925,7 @@ async function loadAdmin(){
   ADM = {REGS:a.REGS||[], PENDING:a.PENDING||[], SCORES:a.SCORES||[], CREW:a.CREW||[], CREW_CFG:a.CREW_CFG||{}, WAIVERS:a.WAIVERS||["Рекорд Талант"], DRAFT_RESULTS:a.DRAFT_RESULTS||null, KID_DUPES:a.KID_DUPES||[], PENALTIES:a.PENALTIES||{}};
   if (a.PROMOS) PROMOS = a.PROMOS;
   if (a.CLUB_LEADS) CLUB_LEADS = a.CLUB_LEADS;
+  adminReady=true;
   persist.last = contentJson();
 }
 const replaceOrder = o => { const i=ORDERS.findIndex(x=>x.id===o.id); if (i>=0) ORDERS[i]={...ORDERS[i],...o}; else ORDERS.push(o); markMe(); };
@@ -4593,13 +4608,21 @@ document.addEventListener("change",event=>{
 function render(){
   if (!LOADED){ view.innerHTML = `<div class="loading">${LOAD_ERR?esc(LOAD_ERR):"Загружаю…"}</div>`; return; }
   if (LOGIN_ROUTES.includes(S.route) && !USER && S.route!=="me"){ S.after={route:S.route,p:S.p}; S.route="login"; S.p={}; }
-  if(canEdit()&&ADMIN_ROUTES.includes(S.route)&&!fullContentReady){
-    topEl.innerHTML=header("Панель организатора");
+  const adminRoute=ADMIN_ROUTES.includes(S.route)&&allowed(S.route);
+  const staffResults=(canEdit()||S.viewAs==="judge"||(USER?.headEvents||[]).length)&&S.route==="leaderboard";
+  const needAdmin=(adminRoute||staffResults)&&!adminReady;
+  const needFull=adminRoute&&canEdit()&&(FULL_CONTENT_ROUTES.includes(S.route)||(S.route==="admin"&&adm.area==="site"))&&!fullContentReady;
+  if(needAdmin||needFull){
+    topEl.innerHTML=header(adminRoute?"Панель организатора":"Лидерборд");
     view.dataset.w="narrow";
     document.getElementById("app").classList.remove("is-club");
-    view.innerHTML=fullContentError?'<div class="card stack"><p>'+esc(fullContentError)+'</p><button class="btn block" data-act="retry-full-content">Повторить</button></div>':'<div class="loading">Загружаю документы и настройки организатора…</div>';
-    if(!fullContentTask&&!fullContentError){
-      fullContentTask=loadContent(true).catch(e=>{fullContentError=e.message||"Не удалось загрузить данные организатора";}).finally(()=>{fullContentTask=null;render();});
+    const error=needAdmin?adminError:fullContentError;
+    const message=needAdmin?"Загружаю данные организатора…":"Загружаю данные редактора…";
+    view.innerHTML=error?'<div class="card stack"><p>'+esc(error)+'</p><button class="btn block" data-act="retry-full-content">Повторить</button></div>':'<div class="loading">'+message+'</div>';
+    if(needAdmin&&!adminTask&&!adminError){
+      adminTask=loadAdmin().catch(e=>{adminError=e.message||"Не удалось загрузить данные организатора";}).finally(()=>{adminTask=null;render();});
+    }else if(!needAdmin&&!fullContentTask&&!fullContentError){
+      loadFullContent().catch(e=>{fullContentError=e.message||"Не удалось загрузить данные редактора";}).finally(render);
     }
     return;
   }
@@ -4710,7 +4733,7 @@ document.addEventListener("click", e=>{
   if(ds.raceEdit){adm.evId=ds.raceEdit;return go("adminResults",{});}
   if (clubClick(t, ds)) return;
   if (adminClick(t, ds)) return;
-  if (ds.act==="retry-full-content"){fullContentError="";return render();}
+  if (ds.act==="retry-full-content"){adminError="";fullContentError="";return render();}
   if (ds.act==="back") return back();
   if (ds.tab) return tab(ds.tab);
   if (ds.tabGo){ S.stack=[]; if(ds.sub){ S.route=ds.tabGo; S.p={}; if (!USER && ds.sub!=="orders"){ S.login={step:"email",email:"",ok:false,err:"",why:ds.sub==="admin"?"Вход для организаторов: используйте email, на который вам выдали доступ":""}; S.after={route:ds.sub,p:{}}; return go("login",{}); } go(ds.sub,{}); } else tab(ds.tabGo); return; }
