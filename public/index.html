@@ -692,7 +692,9 @@ h2.ch{font-family:var(--f-display);font-weight:800;font-size:clamp(24px,7vw,40px
 .finder-links{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}.finder-telegram{color:#70c9ed!important;text-decoration:none;display:inline-flex;align-items:center;justify-content:center}.finder-home{display:flex;align-items:center;gap:12px}.finder-home>.next{flex:1;min-width:0}.finder-home>.finder-links{flex:0 0 auto;flex-direction:column}.finder-highlight{border-color:var(--accent)}.finder-list{display:grid;gap:8px}.finder-item{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px;border:1px solid var(--line);border-radius:10px;flex-wrap:wrap}.finder-item>*{min-width:0;overflow-wrap:anywhere}@media(max-width:767px){.finder-home{display:block}.finder-links>*{flex:1;white-space:normal}.finder-item{gap:8px}.finder-item .btn{min-height:44px}}
 .race-participant-groups{display:grid;gap:12px;min-width:0}
 .race-participant-group{min-width:0;border:1px solid #F7B100;border-radius:14px;background:var(--surface);padding:0 12px;overflow-wrap:anywhere}
-.race-participant-group h3{margin:0;padding:12px 0;font-size:15px;line-height:1.35}
+.race-participant-group h3{margin:0 -12px;padding:12px;color:#F7B100;background:#292212;border-radius:13px 13px 0 0;font-size:15px;line-height:1.35}
+.race-age-tag{display:inline-block;margin:4px 0;padding:3px 7px;border-radius:7px;background:#302512;color:#ffd578;font-size:11px;font-weight:700;line-height:1.3}
+.race-division-title{font-size:16px;line-height:1.3;color:#F7B100;overflow-wrap:anywhere}
 .race-participant-row{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;min-width:0;padding:10px 0;border-top:1px solid var(--line)}
 .race-participant-row>*{min-width:0;max-width:100%}
 .race-participant-row .btn{height:auto;min-height:44px;white-space:normal;text-align:center}
@@ -1429,10 +1431,22 @@ function finderTelegram(ev){const url=finderCfg(ev).telegram;return finderEnable
 function finderLinks(ev,team){return finderEnabled(ev)?'<div class="finder-links"><button class="btn sm" data-finder-open="'+esc(ev.id)+'">'+(team?"Найти партнёра":"Найти команду")+'</button>'+finderTelegram(ev)+'</div>':"";}
 const finderState={event:"",data:null,loading:false,error:"",q:"",category:"all",compatible:true};
 async function finderLoad(ev){
- if(!ev||finderState.loading)return;finderState.loading=true;finderState.error="";
- try{finderState.data=await api("GET","/api/team-finder/"+encodeURIComponent(ev.id));finderState.event=ev.id;}
- catch(e){finderState.error=e.message||"Не удалось загрузить список";}
- finally{finderState.loading=false;if(S.route==="leaderboard"&&S.lb.ev===ev.id)render();}
+ if(!ev)return;
+ const view=raceView().mode==="all"?"roster":"search", key=ev.id+":"+view;
+ if(finderState.loading?.key===key)return;
+ const request={key};
+ finderState.loading=request;finderState.error="";
+ const current=()=>finderState.loading===request&&S.route==="leaderboard"&&S.lb.ev===ev.id&&(raceView().mode==="all"?"roster":"search")===view;
+ try{
+  const data=await api("GET","/api/team-finder/"+encodeURIComponent(ev.id)+(view==="roster"?"?view=roster":""));
+  if(current()){finderState.data=data;finderState.event=ev.id;finderState.view=view;}
+ }
+ catch(e){if(current())finderState.error=e.message||"Не удалось загрузить список";}
+ finally{
+  const redraw=current();
+  if(finderState.loading===request)finderState.loading=false;
+  if(redraw)render();
+ }
 }
 async function finderWrite(ev,body){
  if(finderState.busy)return;finderState.busy=true;
@@ -1457,9 +1471,10 @@ function raceParticipantOrder(rows, divisions){
  const order=id=>rank.get(id)??(ids.length+(fallback.get(id)??divisions.length));
  return [...rows].sort((a,b)=>order(a.div)-order(b.div)||String(a.div).localeCompare(String(b.div),"ru",{numeric:true})||String(a.name||"").localeCompare(String(b.name||""),"ru",{sensitivity:"base",numeric:true}));
 }
+const raceAgeTag=ageGroup=>ageGroup?'<span class="race-age-tag">Возрастная группа: '+esc(ageGroup)+'</span>':"";
 function finderScreen(ev,top){
- const F=finderState,D=F.event===ev.id?F.data:null;
- if(!D)return {title:null,html:top+'<div class="card stack">'+esc(F.error||"Загружаем участников…")+'<button class="btn sm ghost" data-finder-refresh>Обновить</button></div>',after:()=>{if(!F.loading&&!F.error)finderLoad(ev)}};
+ const F=finderState,view=raceView().mode==="all"?"roster":"search",D=F.event===ev.id&&F.view===view?F.data:null;
+ if(!D)return {title:null,html:top+'<div class="card stack">'+esc(F.error||"Загружаем участников…")+'<button class="btn sm ghost" data-finder-refresh>Обновить</button></div>',after:()=>{if(!F.error)finderLoad(ev)}};
  const name=id=>raceDivTitle(ev.divisions.find(d=>d.id===id)),matches=(...v)=>v.join(" ").toLowerCase().includes(F.q.toLowerCase());
  const opts=ev.divisions.filter(d=>d.type==="team").map(d=>'<option value="'+esc(d.id)+'">'+esc(name(d.id))+'</option>').join("");
  const mine=D.mine||[],open=D.teams.filter(t=>t.open).sort((a,b)=>Number(b.recruiting)-Number(a.recruiting)),visible=open.filter(t=>(F.category==="all"||F.category===t.div)&&(finderOwn(ev,t)||finderCompatible(ev,t))),caps=MYTEAMS.filter(t=>t.event===ev.id&&t.captain&&t.members.filter(m=>m.role==="main").length<(ev.divisions.find(d=>d.id===t.div)?.size||0));
@@ -1475,8 +1490,8 @@ function finderScreen(ev,top){
   for(const t of raceParticipantOrder([...participants,...teams],ev.divisions)){
    if(!groups.has(t.div))groups.set(t.div,[]);
    const html=t.team
-    ? '<div>'+title(t.name,t.count+"/"+t.size)+raceRoster(t.members)+'</div>'+(t.open?teamAction(t):"")
-    : '<b>'+esc(t.name)+'</b>';
+    ? '<div>'+title(t.name,t.count+"/"+t.size)+raceAgeTag(t.ageGroup)+raceRoster(t.members)+'</div>'+(t.open?teamAction(t):"")
+    : '<div><b>'+esc(t.name)+'</b>'+(t.ageGroup?'<div>'+raceAgeTag(t.ageGroup)+'</div>':"")+'</div>';
    groups.get(t.div).push('<div class="race-participant-row">'+html+'</div>');
   }
   const categories=Array.from(groups,([division,rows])=>
@@ -1539,7 +1554,7 @@ function raceBoardScreen(ev){
  if(R.age!=="all")rows=rows.filter(row=>row.ageGroup===R.age);
  if(R.q.trim()){
    const needle=R.q.trim().toLocaleLowerCase("ru");
-   rows=rows.filter(row=>(row.name+" "+row.members.join(" ")).toLocaleLowerCase("ru").includes(needle));
+   rows=rows.filter(row=>(row.name+" "+(row.displayName||"")+" "+row.members.join(" ")+" "+(row.displayMembers||[]).join(" ")).toLocaleLowerCase("ru").includes(needle));
  }
  const scoreCount=div.entries.filter(row=>row.seconds!=null).length;
  const summary='<div class="race-summary"><div><b>'+div.entries.length+'</b><span>участников / команд</span></div><div><b>'+scoreCount+'</b><span>финишировали</span></div><div><b>'+div.ageGroups.filter(g=>g.established).length+'</b><span>возрастных зачётов</span></div></div>';
@@ -1552,23 +1567,22 @@ function raceBoardScreen(ev){
    const secondary=R.age==="all"?row.agePlace:row.absolutePlace;
    const main=primary!=null?String(primary):"—";
    const secondaryLabel=secondary!=null?(R.age==="all"?"Возраст: "+secondary:"Абсолют: "+secondary):"";
-   const ageText=row.ageGroup?row.ageGroup+(row.ageEstablished===false?" · не состоялась":""):
-     row.age!=null?(String(row.age).replace(".",",")+" лет"):"—";
-   const badges=(ageText!=="—"?'<span class="chip warn">'+esc(ageText)+'</span>':"")+
+   const badges=raceAgeTag(row.ageGroup)+
       (primary===1?'<span class="chip warn" title="Первое место в выбранном зачёте">Рекорд</span>':"")+
       (row.raceCount?'<span class="muted tiny">'+raceCountText(row.raceCount)+'</span>':"");
-   const name='<b>'+esc(row.name)+'</b>';
+   const displayedName=row.displayName||row.name;
+   const name='<b>'+esc(displayedName)+'</b>';
    const personal=ORDERS.find(o=>o.event===ev.id&&row.publicId.includes(o.pub));
    const target=personal?' data-race-history="'+esc(personal.id)+'"':' data-race-finish="'+esc(row.id)+'" data-race-division="'+esc(div.id)+'"';
    return '<div class="race-result"><span class="race-place">'+main+'</span><div>'+
-      (row.seconds==null?name:'<button type="button"'+target+' aria-label="Результат: '+esc(row.name)+'">'+name+'</button>')+
-      raceRoster(row.members,row.races)+badges+
+      (row.seconds==null?name:'<button type="button"'+target+' aria-label="Результат: '+esc(displayedName)+'">'+name+'</button>')+
+      raceRoster(row.displayMembers||row.members,row.races)+badges+
       (secondaryLabel?'<div class="muted tiny">'+secondaryLabel+' место</div>':"")+
       (row.status!=="Финишировал"?'<div class="muted tiny">'+esc(row.status)+'</div>':"")+
       '</div><strong class="mono">'+raceFinishTime(row.seconds)+'</strong></div>';
  }).join(""):'<div class="empty">В этой возрастной группе участников или результатов пока нет.</div>';
 
- const toolbar='<div class="row wrap" style="margin-top:14px;gap:8px"><b class="sp">'+esc(raceDivTitle(div))+'</b>'+
+ const toolbar='<div class="row wrap" style="margin-top:14px;gap:8px"><h2 class="sp race-division-title" style="margin:0">'+esc(raceDivTitle(div))+'</h2>'+
   '<button class="btn sm ghost" data-racerefresh="'+esc(ev.id)+'">Обновить</button>'+
   (staff?'<button class="btn sm ghost" data-race-edit="'+esc(ev.id)+'">Ввод результатов</button>':"")+
   (raceExportAllowed?'<button class="btn sm ghost" data-race-export="'+esc(ev.id)+'">Excel · оба зачёта</button>':"")+

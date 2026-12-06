@@ -7,7 +7,7 @@ const crypto = require('crypto');
 const https = require('https');
 const zlib = require('zlib');
 const { Pool } = require('./lib/pg');
-const { raceBoard } = require('./lib/race-leaderboard');
+const { raceBoard, raceAgeGroup } = require('./lib/race-leaderboard');
 const { isRace, raceHistory } = require('./lib/race-history');
 const raceHeats = require('./lib/race-heats');
 const recordCup = require('./data/record-cup-teams-2026.json');
@@ -1124,12 +1124,15 @@ async function finderEvent(id){
 const finderOpen=ev=>finderConfig(ev).enabled&&['open','live'].includes(ev.status)&&(!ev.regTo||today()<=ev.regTo);
 route('GET','/api/team-finder/:id',async(req,res,u,body,p)=>{
  const ev=await finderEvent(p.id),enabled=finderOpen(ev);
+ const publicRoster=isRace(ev)&&new URL(req.url,'http://localhost').searchParams.get('view')==='roster';
+ const rosterName=r=>publicRoster&&r.publish?displayName(r):shortName(r.person);
+ const divisions=new Map(ev.divisions.map(d=>[d.id,d]));
  const regs=(await db.query(`select id, pub, div_id, team, person, user_id, publish from registrations where event_id=$1 and status in ${ACTIVE} order by created_at`,[ev.id])).rows;
  const teams=(await db.query('select id,div_id,name,captain_reg from teams where event_id=$1',[ev.id])).rows;
  const ads=enabled?(await db.query("select id,user_id,div_id,who,team_id,name from team_finder_ads where event_id=$1 order by created_at",[ev.id])).rows:[];
- const roster=teams.map(t=>{const d=ev.divisions.find(d=>d.id===t.div_id),members=regs.filter(r=>r.team===t.name&&r.div_id===t.div_id);return {id:t.id,div:t.div_id,name:t.name,size:Number(d?.size)||2,count:members.length,members:members.map(r=>shortName(r.person)),memberG:members.map(sexOf),open:enabled&&members.length>0&&members.length<(Number(d?.size)||2),recruiting:enabled&&members.length>0&&members.length<(Number(d?.size)||2)&&ads.some(a=>String(a.team_id)===String(t.id)&&String(a.user_id)===String(members.find(r=>r.id===t.captain_reg)?.user_id))};}).filter(t=>t.count);
+ const roster=teams.map(t=>{const d=divisions.get(t.div_id),members=regs.filter(r=>r.team===t.name&&r.div_id===t.div_id);return {id:t.id,div:t.div_id,name:t.name,size:Number(d?.size)||2,count:members.length,members:members.map(rosterName),...(publicRoster?{ageGroup:raceAgeGroup(ev,d,members)}:{}),memberG:members.map(sexOf),open:enabled&&members.length>0&&members.length<(Number(d?.size)||2),recruiting:enabled&&members.length>0&&members.length<(Number(d?.size)||2)&&ads.some(a=>String(a.team_id)===String(t.id)&&String(a.user_id)===String(members.find(r=>r.id===t.captain_reg)?.user_id))};}).filter(t=>t.count);
  const seeking=ads.filter(a=>!a.team_id&&ev.divisions.some(d=>d.id===a.div_id&&d.type==='team')).map(a=>({id:a.id,div:a.div_id,name:a.name,mine:!!u&&String(a.user_id)===String(u.id)}));
- return {enabled,participants:regs.filter(r=>!r.team).map(r=>({name:shortName(r.person),div:r.div_id})),teams:roster,seeking,mine:u?ads.filter(a=>String(a.user_id)===String(u.id)).map(a=>({id:a.id,div:a.div_id,who:a.who,team:a.team_id})):[]};
+ return {enabled,participants:regs.filter(r=>!r.team).map(r=>({name:rosterName(r),div:r.div_id,...(publicRoster?{ageGroup:r.publish?raceAgeGroup(ev,divisions.get(r.div_id),[r]):null}:{})})),teams:roster,seeking,mine:u?ads.filter(a=>String(a.user_id)===String(u.id)).map(a=>({id:a.id,div:a.div_id,who:a.who,team:a.team_id})):[]};
 });
 route('POST','/api/team-finder/:id',async(req,res,u,body,p)=>{
  need(u);limit('finder:'+u.id,30,60000);
