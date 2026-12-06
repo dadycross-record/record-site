@@ -1675,7 +1675,7 @@ event(){
       ${ev.en?`<div class="muted small">${esc(ev.en)}</div>`:""}
       ${ev.description?`<p class="small" style="margin:0">${esc(ev.description)}</p>`:""}
       <dl class="kv" style="margin:6px 0 0">
-        <dt>Место</dt><dd>${esc(ev.place)}</dd>
+        <dt>Место</dt><dd>${esc(ev.place||ev.city||"")}</dd>
         ${ev.permanent?`<dt>Когда</dt><dd>Постоянно, итоги в последний день каждого месяца</dd><dt>Регистрация</dt><dd>открыта всегда</dd>`
           :`<dt>Дата</dt><dd>${dateRange(ev)} ${(ev.dateTo||ev.dateEnd||ev.date).slice(0,4)}${durTxt(ev)}</dd>${ev.regTo?`<dt>Регистрация</dt><dd>до ${dHuman(ev.regTo)}</dd>`:""}`}
         ${ev.publishedArchive?"":`<dt>Возраст</dt><dd>${ev.ageMode==="year"?"по году рождения":"на дату старта"}</dd>`}
@@ -2466,8 +2466,8 @@ function syncEv(){
   (ev.docs||[]).forEach((d,i)=>{ const el=g("docT"+i); if (el) d.title=el.value; });
   if (g("aSheet")) ev.sheetUrl=g("aSheet").value.trim();
   if(g("aFinder"))ev.teamFinder={enabled:g("aFinder").checked,telegram:g("aFinderTg").value.trim()};
-  if (g("aCity")) ev.city=g("aCity").value;
-  if (g("aPlace")) ev.place=g("aPlace").value;
+  if (g("aCity")) ev.city=g("aCity").value.trim();
+  if (g("aPlace")) ev.place=g("aPlace").value.trim();
 }
 function syncDiv(){
   const g=id=>document.getElementById(id), v=adm.dv; if(!v || !g("dName")) return;
@@ -2987,6 +2987,17 @@ function adminClick(t, ds){
   if (ds.dg){ adm.dv.g=ds.dg; if (ds.dg==="mix" && !adm.dv.mixM){ const n=+adm.dv.size||2; adm.dv.mixM=String(Math.ceil(n/2)); adm.dv.mixF=String(Math.floor(n/2)); } render(); return true; }
   if (ds.wtp){ adm.wd.type=ds.wtp; render(); return true; }
   if (ds.act==="asave"){
+    if(ev.format!=="online"&&persist.last){
+      const saved=JSON.parse(persist.last);
+      const old=saved.EVENTS.find(item=>item.id===ev.id);
+      if(old&&(old.city!==ev.city||old.place!==ev.place)&&ev.status===adm.st){
+        Object.assign(old,{city:ev.city,place:ev.place});
+        if(JSON.stringify(saved)===contentJson()){
+          saveEventLocation(ev);
+          return true;
+        }
+      }
+    }
     if (ev.date) fitDays(ev);
     adm.err = validateEv({...ev,status:adm.st});
     if (Object.values(adm.err).some(Boolean)){ render(); toast("Проверьте отмеченные поля"); return true; }
@@ -2994,7 +3005,8 @@ function adminClick(t, ds){
     ev.status = adm.st;
     if (ev.format==="online"){ ev.city="Онлайн"; ev.place="Выполняете в своём зале, сдаёте видео"; ev.submitTo=ev.dateTo||ev.date; }
     buildRefund(ev); render();
-    toast(published ? "Старт опубликован и виден участникам" : "Изменения сохранены"); return true;
+    saveNow().then(saved=>{if(saved)toast(published ? "Старт опубликован и виден участникам" : "Изменения сохранены");});
+    return true;
   }
   if (ds.act==="aview"){ go("event",{ev:ev.id}); return true; }
   if (ds.act==="adelev"){ adm.delAsk=true; render(); window.scrollTo(0, document.body.scrollHeight); return true; }
@@ -3273,7 +3285,8 @@ adminEvent(){
          <div class="muted tiny">${multi ? `Старт идёт ${days.length} ${plDays(days.length)}: ${days.map(dayShort).join(", ")}. Программу, задания и категории можно разнести по дням.` : "Однодневный старт. Для нескольких дней поставьте другой последний день."}</div>`}
     <label class="f">Регистрация до<input type="date" class="inp ${E.regTo?"err":""}" id="aRegTo" value="${ev.regTo||""}"></label>
     ${fErr(E.date)}${fErr(E.dateEnd)}${fErr(E.regTo)}`}
-    ${on?"":`<div class="grid2"><label class="f">Город<input class="inp" id="aCity" value="${esc(ev.city||"")}"></label><label class="f">Адрес<input class="inp" id="aPlace" value="${esc(ev.place||"")}"></label></div>`}
+    ${on?"":`<div class="grid2"><label class="f">Город<input class="inp" maxlength="120" id="aCity" value="${esc(ev.city||"")}"></label><label class="f">Адрес (необязательно)<input class="inp" maxlength="300" id="aPlace" value="${esc(ev.place||"")}"></label></div>
+    <div class="row wrap"><button type="button" class="btn sm ghost" data-act="save-location">Сохранить место</button><span class="muted tiny">Чтобы показать только город, очистите адрес.</span></div>`}
     <div class="f">Возраст участника считается${seg("aage",ev.ageMode||"date",[["date","На дату старта"],["year","По году рождения"]])}</div>
     <div class="muted tiny">По году рождения удобно для детских стартов: ребёнок 2017 г.р. весь сезон выступает в одной группе.</div>
     ${ev.permanent?"":`<h2 class="sec">Возврат взноса</h2>
@@ -4066,13 +4079,32 @@ function scheduleSave(){ if (!LOADED || !canEdit() || !fullContentReady) return;
 async function saveNow(){
   if (!canEdit() || !fullContentReady) return;
   if (persist.busy){ scheduleSave(); return; }
-  const json = contentJson(); if (json===persist.last) return;
+  const json = contentJson(); if (json===persist.last) return true;
   persist.busy = true;
   try { await api("PUT","/api/admin/content", JSON.parse(json)); persist.last = json; persist.error = null; persist.lastSaved = new Date(); }
   catch(e){ persist.error = e.message; }
   persist.busy = false;
   const el = document.getElementById("saveState"); if (el) el.innerHTML = saveStateHtml();
   if (persist.error) toast("Не сохранилось: "+persist.error);
+  return !persist.error;
+}
+async function saveEventLocation(ev){
+  if (persist.busy){ toast("Идёт сохранение. Попробуйте ещё раз через несколько секунд."); return; }
+  const city=document.getElementById("aCity").value.trim(), place=document.getElementById("aPlace").value.trim();
+  if(!city){ toast("Укажите город"); return; }
+  clearTimeout(persist.timer);
+  persist.busy=true;
+  try {
+    const location=await api("PATCH","/api/admin/event-location/"+encodeURIComponent(ev.id),{city,place});
+    Object.assign(ev,location);
+    const saved=JSON.parse(persist.last), previous=saved.EVENTS.find(item=>item.id===ev.id);
+    if(previous){ Object.assign(previous,location); persist.last=JSON.stringify(saved); }
+    persist.error=null;
+    persist.lastSaved=new Date();
+    toast("Место старта сохранено");
+  } catch(e){ toast("Место старта не сохранено: "+e.message); }
+  finally { persist.busy=false; }
+  const el=document.getElementById("saveState"); if(el)el.innerHTML=saveStateHtml();
 }
 const hhmm = d => `${String(d.getHours()).padStart(2,"0")}:${String(d.getMinutes()).padStart(2,"0")}`;
 function saveStateHtml(){
@@ -4646,6 +4678,7 @@ document.addEventListener("click", e=>{
   const ds = t.dataset;
   if (ds.ck){ const was=MK_ON; try{ localStorage.setItem(MK_KEY, JSON.stringify({c:ds.ck,t:Date.now()})); }catch(_){} document.querySelectorAll(".ckbar").forEach(x=>x.remove()); if (ds.ck==="all") mkStart(); else if (was) location.reload(); return; }
   if (ds.act==="cookies"){ cookieBar(true); return; }
+  if(ds.act==="save-location"&&S.route==="adminEvent"&&canEdit()){ saveEventLocation(curEv()); return; }
   if (S.route==="adminEvent") syncEv(); else if (S.route==="adminDiv") syncDiv(); else if (S.route==="adminWod") syncWod(); else if (S.route==="adminSch") syncSch(); else if (S.route==="adminPromo") syncPromo();
   if (S.route==="club") syncTrial();
   if(ds.finderOpen){S.lb.ev=ds.finderOpen;raceView().mode="search";finderState.data=null;finderState.error="";finderState.q="";finderState.category="all";return tab("leaderboard",true);}

@@ -1499,6 +1499,25 @@ route('PATCH','/api/admin/club-section',async(req,res,u,body)=>{
  return {ok:true};
 });
 
+route('PATCH', '/api/admin/event-location/:id', async (req, res, u, body, {id}) => {
+  need(u, 'owner', 'admin');
+  if (typeof body.city !== 'string' || typeof body.place !== 'string' || body.city.length > 120 || body.place.length > 300)
+    throw bad('Проверьте длину города и адреса');
+  const city = body.city.trim(), place = body.place.trim();
+  if (!city) throw bad('Укажите город');
+  const result = await db.query(
+    `update content set data=jsonb_set(data,'{EVENTS}',(
+       select jsonb_agg(case when event->>'id'=$1 then event || jsonb_build_object('city',$2::text,'place',$3::text)
+                             else event end order by position)
+       from jsonb_array_elements(data->'EVENTS') with ordinality as items(event, position)
+     )),updated_at=now(),updated_by=$4
+     where id=1 and exists (select 1 from jsonb_array_elements(data->'EVENTS') event where event->>'id'=$1)
+     returning id`, [id,city,place,u.email]);
+  if (!result.rows.length) throw new HttpError(404,'Старт не найден');
+  dirty();
+  return {city,place};
+});
+
 route('PUT', '/api/admin/content', async (req, res, u, body) => {
   need(u, 'owner', 'admin');
   if (!Array.isArray(body.EVENTS) || typeof body.SITE !== 'object' || !Array.isArray(body.PROMOS)) throw bad('Неверные данные');
