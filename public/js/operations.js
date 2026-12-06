@@ -8,23 +8,27 @@ function ensureJudging(ev){
   api('GET','/api/admin/judging?event='+encodeURIComponent(ev.id)).then(r=>{JUDGING[ev.id]=r;render();}).catch(e=>{JUDGING[ev.id]={error:e.message};render();});
 }
 function judgeInput(ev,reg,workout){
+  if(isRaceEvent(ev))return '';
   if(!canJudgeView(ev))return '';
   ensureJudging(ev);const data=JUDGING[ev.id];if(!data?.ready)return '';
   const name=data.assignments.find(a=>a.reg_id===reg&&a.workout_id===workout)?.judge_name||'';
   return `<label class="muted tiny" style="display:block;margin-top:6px">Судья<input class="inp" list="judges-${esc(ev.id)}" data-judge-reg="${esc(reg)}" data-judge-workout="${esc(workout)}" data-judge-event="${esc(ev.id)}" value="${esc(name)}" placeholder="ФИО: выбрать или вписать" maxlength="160" autocomplete="off"></label>`;
 }
 function judgeFilter(ev){
+  if(isRaceEvent(ev))return '';
   if(!canJudgeView(ev))return '';ensureJudging(ev);const d=JUDGING[ev.id];if(!d?.ready)return '';
   const names=[...new Set([...d.judges.map(j=>j.name),...d.assignments.map(j=>j.judge_name)])].sort((a,b)=>a.localeCompare(b,'ru'));
   return `<label class="f">Судья<select class="inp" data-judge-filter="${esc(ev.id)}"><option value="">Все судьи</option><option value="__none" ${JUDGE_FILTER[ev.id]==='__none'?'selected':''}>Судья не указан</option>${names.map(n=>`<option value="${esc(n)}" ${JUDGE_FILTER[ev.id]===n?'selected':''}>${esc(n)}</option>`).join('')}</select></label>`;
 }
 function judgeMatches(ev,regs,workouts){
+  if(isRaceEvent(ev))return true;
   const name=JUDGE_FILTER[ev.id];if(!canJudgeView(ev)||!name||!JUDGING[ev.id]?.ready)return true;
   return workouts.some(w=>regs.some(reg=>{const j=JUDGING[ev.id].assignments.find(a=>a.reg_id===reg&&a.workout_id===w.id);return name==='__none'?!j:j?.judge_name===name;}));
 }
 function judgingRows(ev){const d=JUDGING[ev.id],div=S.route==='adminResults'?adm.rq?.div:adm.rs?.div,name=JUDGE_FILTER[ev.id];return (d?.rows||[]).filter(r=>(!div||r.div_id===div)&&(!name||r.judge_name===name));}
 function judgeTotals(rows){const map=new Map();rows.forEach(r=>{const key=r.judge_id||r.judge_name.trim().toLocaleLowerCase('ru');if(!map.has(key))map.set(key,{name:r.judge_name,n:0,seconds:0,unknown:0});const g=map.get(key);g.n++;if(r.seconds===null)g.unknown++;else g.seconds+=r.seconds;});return [...map.values()];}
 function judgingPanel(ev){
+  if(isRaceEvent(ev))return '';
   if(!canJudgeView(ev))return '';ensureJudging(ev);const d=JUDGING[ev.id];
   if(d?.error)return `<div class="rule">${esc(d.error)} <button class="linkbtn" data-op-refresh="${esc(ev.id)}">Повторить</button></div>`;
   if(!d?.ready)return '<div class="rule">Учёт судейства подготавливается…</div>';
