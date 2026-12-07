@@ -1737,7 +1737,6 @@ route('POST', '/api/admin/regs/offline', async (req, res, u, body) => {
   const c = await rawContent();
   const ev = (c.EVENTS || []).find(e => e.id === body.event); if (!ev) throw bad('Старт не найден');
   const div = (ev.divisions || []).find(d => d.id === body.div); if (!div) throw bad('Выберите категорию');
-  if (div.type === 'team') throw bad('Командные категории — только через сайт: команду собирает капитан');
   const pin = body.person || {}, person = cleanPerson(pin, false);
   if (!person.last || !person.first) throw bad('Укажите фамилию и имя');
   if (!person.dob) throw bad('Укажите дату рождения');
@@ -1751,13 +1750,28 @@ route('POST', '/api/admin/regs/offline', async (req, res, u, body) => {
   const out = await db.tx(async q => {
     await q('select pg_advisory_xact_lock(hashtext($1))', [`${ev.id}:${div.id}`]);
     if (await samePersonReg(q, ev, div, snap)) throw bad(SAME_MSG(snap));
-    const n = (await q(`select count(*)::int n from registrations where event_id=$1 and div_id=$2 and status in ${ACTIVE}`, [ev.id, div.id])).rows[0].n;
-    if (div.limit && n >= div.limit && !body.overLimit) throw bad('Места в категории закончились');
+    let team = null;
+    if (div.type === 'team') {
+      const name = str(body.team, 30);
+      if (!name) throw bad('Выберите команду');
+      team = (await q('select name from teams where event_id=$1 and div_id=$2 and name=$3', [ev.id, div.id, name])).rows[0]?.name;
+      if (!team) throw bad('Команда не найдена в этой категории');
+      const roster = await teamRoster(q, ev.id, div.id, team);
+      const main = roster.filter(r => ['new','paid','refund_requested'].includes(r.status));
+      if (!main.length) throw bad('У команды нет действующего состава');
+      if (roster.some(r => r.person.dob === snap.dob && normName(r.person.last) === normName(snap.last)
+        && normName(r.person.first).split(' ')[0] === normName(snap.first).split(' ')[0])) throw bad('Атлет уже записан в эту команду');
+      if (main.length >= (+div.size || 2)) throw bad('В команде нет свободных мест');
+      if (!mixRoom(div, main, sexOf({person}))) throw bad('В команде нет свободного места для атлета этого пола');
+    } else {
+      const n = (await q(`select count(*)::int n from registrations where event_id=$1 and div_id=$2 and status in ${ACTIVE}`, [ev.id, div.id])).rows[0].n;
+      if (div.limit && n >= div.limit && !body.overLimit) throw bad('Места в категории закончились');
+    }
     const price = +div.price || 0, paid = body.paid ? price : 0;
     const id = `RC-${today().slice(5, 7)}${today().slice(8)}-${rnd(5)}`;
-    await q(`insert into registrations(id, pub, user_id, event_id, div_id, who, person, size, price, due, paid, status, publish, photo, note, updated_by)
-      values ($1,$2,null,$3,$4,'offline',$5,$6,$7,$7,$8,$9,$10,false,$11,$12)`,
-      [id, rnd(10), ev.id, div.id, snap, size, price, paid, (body.paid || price === 0) ? 'paid' : 'new', !!body.publish, str(body.note, 500), 'offline:' + u.email]);
+    await q(`insert into registrations(id, pub, user_id, event_id, div_id, who, person, size, price, due, paid, status, publish, photo, note, updated_by, team, team_role)
+      values ($1,$2,null,$3,$4,'offline',$5,$6,$7,$7,$8,$9,$10,false,$11,$12,$13,$14)`,
+      [id, rnd(10), ev.id, div.id, snap, size, price, paid, (body.paid || price === 0) ? 'paid' : 'new', !!body.publish, str(body.note, 500), 'offline:' + u.email, team, team ? 'main' : null]);
     return (await q('select * from registrations where id=$1', [id])).rows[0];
   });
   await logConsent(req, 'offline:' + out.id, 'pd', out.id);

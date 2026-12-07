@@ -3217,11 +3217,11 @@ function adminClick(t, ds){
   if (ds.act==="offclose"){ adm.off=null; render(); return true; }
   if (ds.act==="offsave"){
     const g=k=>document.getElementById(k), f=adm.off, ev=curEv();
-    Object.assign(f,{div:g("ofDiv").value, last:g("ofLast").value.trim(), first:g("ofFirst").value.trim(), gender:g("ofG").value, dob:g("ofDob").value, affiliate:g("ofClub").value.trim(), phone:g("ofPhone").value.trim(), parent:g("ofParent").value.trim(), size:g("ofSize").value, note:g("ofNote").value.trim(), paid:g("ofPaid").checked, publish:g("ofPub").checked, err:{}, msg:""});
-    if (!f.div) f.msg="Выберите категорию"; else if (!f.last||!f.first) f.msg="Укажите фамилию и имя"; else if (!f.dob){ f.msg="Укажите дату рождения"; f.err.dob=1; }
+    Object.assign(f,{div:g("ofDiv").value, team:g("ofTeam")?.value||"", last:g("ofLast").value.trim(), first:g("ofFirst").value.trim(), gender:g("ofG").value, dob:g("ofDob").value, affiliate:g("ofClub").value.trim(), phone:g("ofPhone").value.trim(), parent:g("ofParent").value.trim(), size:g("ofSize").value, note:g("ofNote").value.trim(), paid:g("ofPaid").checked, publish:g("ofPub").checked, err:{}, msg:""});
+    if (!f.div) f.msg="Выберите категорию"; else if (ev.divisions.find(d=>d.id===f.div)?.type==="team"&&!f.team) f.msg="Выберите команду со свободным местом"; else if (!f.last||!f.first) f.msg="Укажите фамилию и имя"; else if (!f.dob){ f.msg="Укажите дату рождения"; f.err.dob=1; }
     if (f.msg){ render(); return true; }
     f.busy=true; render();
-    api("POST","/api/admin/regs/offline",{event:ev.id, div:f.div, person:{last:f.last, first:f.first, gender:f.gender, dob:f.dob, affiliate:f.affiliate, phone:f.phone, parent:f.parent}, size:f.size, note:f.note, paid:f.paid, publish:f.publish})
+    api("POST","/api/admin/regs/offline",{event:ev.id, div:f.div, team:f.team, person:{last:f.last, first:f.first, gender:f.gender, dob:f.dob, affiliate:f.affiliate, phone:f.phone, parent:f.parent}, size:f.size, note:f.note, paid:f.paid, publish:f.publish})
       .then(r=>{ ADM.REGS.push(r.order); adm.off=null; adm.regOpen=r.order.id; render(); toast(`${f.last} ${f.first} записан(а) · заказ ${r.order.id}`); })
       .catch(err=>{ f.busy=false; f.msg=err.message; render(); });
     return true;
@@ -4605,14 +4605,27 @@ const KID_SIZES = [["104","104 см · 3–4 года"],["110","110 см · 4–
 const kidSizeFor = age => !isFinite(age) ? "128" : age<=3 ? "104" : age>=14 ? "XS" : String(Math.min(164, 104 + (age-3)*6));
 const sizeLabel = sz => /^\d+$/.test(sz||"") ? `${sz} см` : (sz||"");
 /* organizer: athlete registered at the desk, without an account */
+function offlineTeamField(ev, divId, selected=""){
+ const div=ev.divisions.find(d=>d.id===divId);
+ if(div?.type!=="team")return "";
+ const counts=new Map();
+ for(const reg of ADM.REGS){
+  if(reg.event===ev.id&&reg.div===div.id&&reg.team&&ACTIVE_ST.includes(reg.status))counts.set(reg.team,(counts.get(reg.team)||0)+1);
+ }
+ const size=+div.size||2;
+ const options=[...counts].sort(([a],[b])=>a.localeCompare(b,"ru")).map(([name,count])=>
+  `<option value="${esc(name)}" ${selected===name?"selected":""} ${count>=size?"disabled":""}>${esc(name)} · ${count}/${size}</option>`).join("");
+ return `<label class="f">Команда<select class="inp" id="ofTeam"><option value="">${[...counts.values()].some(count=>count<size)?"Выберите команду":"Нет команд со свободными местами"}</option>${options}</select></label>`;
+}
 function offlineForm(ev){
   const f = adm.off && adm.off.ev===ev.id ? adm.off : null;
   if (!f) return `<div class="row wrap" style="margin:0 0 10px"><button class="btn sm" data-act="offopen">+ Атлет без аккаунта</button><span class="muted tiny">Записать на старт за стойкой; аккаунт можно привязать потом</span></div>`;
-  const divs = ev.divisions.filter(d=>d.type!=="team"), E=f.err||{}, sizes=[["","—"],...ADULT_SIZES,...KID_SIZES.filter(([k])=>/^\d+$/.test(k))];
+  const divs = ev.divisions, E=f.err||{}, sizes=[["","—"],...ADULT_SIZES,...KID_SIZES.filter(([k])=>/^\d+$/.test(k))];
   return `<div class="card stack" style="margin-bottom:12px"><b>Атлет без аккаунта</b>
     <div class="muted tiny">Заявка появится в списке как обычная, с пометкой «без аккаунта». Когда атлет или родитель войдёт на сайт — откройте заявку и привяжите её к его email.</div>
     <div class="regedit">
       <label class="f">Категория<select class="inp" id="ofDiv"><option value="">Выберите</option>${divs.map(d=>`<option value="${d.id}" ${f.div===d.id?"selected":""}>${esc(d.name)}</option>`).join("")}</select></label>
+      <div id="ofTeamField" ${divs.some(d=>d.id===f.div&&d.type==="team")?"":"hidden"}>${offlineTeamField(ev,f.div,f.team)}</div>
       <label class="f">Фамилия<input class="inp" id="ofLast" value="${esc(f.last||"")}" autocomplete="off"></label>
       <label class="f">Имя<input class="inp" id="ofFirst" value="${esc(f.first||"")}" autocomplete="off"></label>
       <label class="f">Пол<select class="inp" id="ofG"><option value="M" ${f.gender!=="F"?"selected":""}>Мужской</option><option value="F" ${f.gender==="F"?"selected":""}>Женский</option></select></label>
@@ -5027,6 +5040,12 @@ document.addEventListener("change", e=>{
   if (e.target.dataset && e.target.dataset.pen){ const reg=e.target.dataset.pen, text=e.target.value.trim(); api("POST","/api/admin/penalty",{reg,text}).then(r=>{ ADM.PENALTIES=ADM.PENALTIES||{}; if (r.text) ADM.PENALTIES[reg]=r.text; else delete ADM.PENALTIES[reg]; toast(r.text?"Штраф записан":"Запись удалена"); }).catch(err=>toast(err.message)); return; }
   if (id==="wodDiv"){ const ev=EVENTS.find(x=>x.id===S.p.ev); if (ev){ S.wdiv=S.wdiv||{}; S.wdiv[ev.id]=e.target.value; } return render(); }
   if (id==="rqDiv"){ adm.rq.div=e.target.value; return render(); }
+  if (id==="ofDiv"){
+    const field=document.getElementById("ofTeamField");
+    field.innerHTML=offlineTeamField(curEv(),e.target.value);
+    field.hidden=!field.innerHTML;
+    return;
+  }
   if (id==="regDiv"){ adm.rf.div=e.target.value; adm.rf.sel={}; return render(); }
   if (id==="regAll"){ const ev=curEv(), {list}=regFilter(ev, ADM.REGS.filter(o=>o.event===ev.id)); list.filter(o=>o.status==="new").forEach(o=>{ adm.rf.sel[o.id]=e.target.checked; }); return render(); }
   if (e.target.dataset && e.target.dataset.cwd){ const [cid,d]=e.target.dataset.cwd.split("|"), c=ADM.CREW.find(x=>x.id===+cid); if (!c) return; const work={...c.work}; if (e.target.checked) work[d]={k:"full"}; else delete work[d]; const y=window.scrollY;
