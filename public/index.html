@@ -3213,16 +3213,17 @@ function adminClick(t, ds){
     if (ds.waiveok && !reason){ toast("Укажите основание"); return true; }
     api("PATCH","/api/admin/regs/"+encodeURIComponent(id),{waiver:reason}).then(async r=>{ const i=ADM.REGS.findIndex(x=>x.id===id); if(i>=0) ADM.REGS[i]={...ADM.REGS[i],...r.order}; if (reason && !ADM.WAIVERS.includes(reason)) ADM.WAIVERS.push(reason); adm.wvOpen=null; await loadContent(); render(); toast(reason?`Допущен бесплатно: ${reason}`:"Бесплатное участие отменено — заявка снова ждёт оплаты"); }).catch(err=>toast(err.message)); return true; }
   if (ds.area){ if(ds.area==="backups"&&adm.area!=="backups"){BACKUPS=null;backupLoadError="";} adm.area=ds.area; if(ds.area==="access") updateAccess("list"); else render(); window.scrollTo(0,0); return true; }
-  if (ds.act==="offopen"){ adm.off={ev:curEv().id, gender:"M", publish:true}; render(); return true; }
+  if (ds.act==="offopen"||ds.act==="offteam"){ const createTeam=ds.act==="offteam"; adm.off={ev:curEv().id, gender:"M", publish:!createTeam, createTeam}; render(); return true; }
   if (ds.act==="offclose"){ adm.off=null; render(); return true; }
   if (ds.act==="offsave"){
     const g=k=>document.getElementById(k), f=adm.off, ev=curEv();
-    Object.assign(f,{div:g("ofDiv").value, team:g("ofTeam")?.value||"", last:g("ofLast").value.trim(), first:g("ofFirst").value.trim(), gender:g("ofG").value, dob:g("ofDob").value, affiliate:g("ofClub").value.trim(), phone:g("ofPhone").value.trim(), parent:g("ofParent").value.trim(), size:g("ofSize").value, note:g("ofNote").value.trim(), paid:g("ofPaid").checked, publish:g("ofPub").checked, err:{}, msg:""});
-    if (!f.div) f.msg="Выберите категорию"; else if (ev.divisions.find(d=>d.id===f.div)?.type==="team"&&!f.team) f.msg="Выберите команду со свободным местом"; else if (!f.last||!f.first) f.msg="Укажите фамилию и имя"; else if (!f.dob){ f.msg="Укажите дату рождения"; f.err.dob=1; }
+    if(!f||f.busy)return true;
+    Object.assign(f,{div:g("ofDiv").value, team:g("ofTeam")?.value.trim()||"", last:g("ofLast").value.trim(), first:g("ofFirst").value.trim(), gender:g("ofG").value, dob:g("ofDob").value, affiliate:g("ofClub").value.trim(), phone:g("ofPhone").value.trim(), parent:g("ofParent").value.trim(), size:g("ofSize").value, note:g("ofNote").value.trim(), paid:g("ofPaid").checked, publish:g("ofPub").checked, err:{}, msg:""});
+    if (!f.div) f.msg="Выберите категорию"; else if (ev.divisions.find(d=>d.id===f.div)?.type==="team"&&!f.team) f.msg=f.createTeam?"Введите название команды":"Выберите команду со свободным местом"; else if (!f.last||!f.first) f.msg="Укажите фамилию и имя"; else if (!f.dob){ f.msg="Укажите дату рождения"; f.err.dob=1; }
     if (f.msg){ render(); return true; }
     f.busy=true; render();
-    api("POST","/api/admin/regs/offline",{event:ev.id, div:f.div, team:f.team, person:{last:f.last, first:f.first, gender:f.gender, dob:f.dob, affiliate:f.affiliate, phone:f.phone, parent:f.parent}, size:f.size, note:f.note, paid:f.paid, publish:f.publish})
-      .then(r=>{ ADM.REGS.push(r.order); adm.off=null; adm.regOpen=r.order.id; render(); toast(`${f.last} ${f.first} записан(а) · заказ ${r.order.id}`); })
+    api("POST","/api/admin/regs/offline",{event:ev.id, div:f.div, team:f.team, createTeam:f.createTeam, person:{last:f.last, first:f.first, gender:f.gender, dob:f.dob, affiliate:f.affiliate, phone:f.phone, parent:f.parent}, size:f.size, note:f.note, paid:f.paid, publish:f.publish})
+      .then(r=>{ ADM.REGS.push(r.order); adm.off=null; adm.regOpen=r.order.id; render(); toast(f.createTeam?`Команда «${r.order.team}» создана`:`${f.last} ${f.first} записан(а) · заказ ${r.order.id}`); })
       .catch(err=>{ f.busy=false; f.msg=err.message; render(); });
     return true;
   }
@@ -4619,13 +4620,14 @@ function offlineTeamField(ev, divId, selected=""){
 }
 function offlineForm(ev){
   const f = adm.off && adm.off.ev===ev.id ? adm.off : null;
-  if (!f) return `<div class="row wrap" style="margin:0 0 10px"><button class="btn sm" data-act="offopen">+ Атлет без аккаунта</button><span class="muted tiny">Записать на старт за стойкой; аккаунт можно привязать потом</span></div>`;
-  const divs = ev.divisions, E=f.err||{}, sizes=[["","—"],...ADULT_SIZES,...KID_SIZES.filter(([k])=>/^\d+$/.test(k))];
-  return `<div class="card stack" style="margin-bottom:12px"><b>Атлет без аккаунта</b>
-    <div class="muted tiny">Заявка появится в списке как обычная, с пометкой «без аккаунта». Когда атлет или родитель войдёт на сайт — откройте заявку и привяжите её к его email.</div>
+  if (!f) return `<div class="row wrap" style="margin:0 0 10px"><button class="btn sm" data-act="offopen">+ Атлет без аккаунта</button>${ev.divisions.some(d=>d.type==="team")?'<button class="btn sm ghost" data-act="offteam">+ Создать команду</button>':""}</div>`;
+  const divs = f.createTeam?ev.divisions.filter(d=>d.type==="team"):ev.divisions, E=f.err||{}, sizes=[["","—"],...ADULT_SIZES,...KID_SIZES.filter(([k])=>/^\d+$/.test(k))];
+  return `<div class="card stack" style="margin-bottom:12px"><b>${f.createTeam?"Создать команду":"Атлет без аккаунта"}</b>
+    ${f.createTeam?'<div class="muted tiny">Укажите название и данные капитана. Остальных участников можно добавить после сохранения.</div>':'<div class="muted tiny">Заявка появится в списке как обычная, с пометкой «без аккаунта». Когда атлет или родитель войдёт на сайт — откройте заявку и привяжите её к его email.</div>'}
     <div class="regedit">
       <label class="f">Категория<select class="inp" id="ofDiv"><option value="">Выберите</option>${divs.map(d=>`<option value="${d.id}" ${f.div===d.id?"selected":""}>${esc(d.name)}</option>`).join("")}</select></label>
-      <div id="ofTeamField" ${divs.some(d=>d.id===f.div&&d.type==="team")?"":"hidden"}>${offlineTeamField(ev,f.div,f.team)}</div>
+      ${f.createTeam?`<label class="f">Название команды<input class="inp" id="ofTeam" value="${esc(f.team||"")}" maxlength="30" autocomplete="off"></label>`:
+      `<div id="ofTeamField" ${divs.some(d=>d.id===f.div&&d.type==="team")?"":"hidden"}>${offlineTeamField(ev,f.div,f.team)}</div>`}
       <label class="f">Фамилия<input class="inp" id="ofLast" value="${esc(f.last||"")}" autocomplete="off"></label>
       <label class="f">Имя<input class="inp" id="ofFirst" value="${esc(f.first||"")}" autocomplete="off"></label>
       <label class="f">Пол<select class="inp" id="ofG"><option value="M" ${f.gender!=="F"?"selected":""}>Мужской</option><option value="F" ${f.gender==="F"?"selected":""}>Женский</option></select></label>
@@ -4640,7 +4642,7 @@ function offlineForm(ev){
     <label class="check"><input type="checkbox" id="ofPub" ${f.publish?"checked":""}><span>Согласие на публикацию имени в лидерборде получено (подписано на бумаге). Имя в лидерборде показывается всегда — галочка только для учёта согласий</span></label>
     <div class="muted tiny">Согласие на обработку персональных данных (и родителя — для детей) берите на бумаге при записи.</div>
     ${f.msg?`<div class="rule small" style="color:var(--danger)">${esc(f.msg)}</div>`:""}
-    <div class="row wrap"><button class="btn sm" data-act="offsave" ${f.busy?"disabled":""}>Записать</button><button class="btn sm ghost" data-act="offclose">Отмена</button></div>
+    <div class="row wrap"><button class="btn sm" data-act="offsave" ${f.busy?"disabled":""}>${f.createTeam?"Создать команду":"Записать"}</button><button class="btn sm ghost" data-act="offclose" ${f.busy?"disabled":""}>Отмена</button></div>
   </div>`;
 }
 function regTable(ev, regs){
@@ -5042,6 +5044,7 @@ document.addEventListener("change", e=>{
   if (id==="rqDiv"){ adm.rq.div=e.target.value; return render(); }
   if (id==="ofDiv"){
     const field=document.getElementById("ofTeamField");
+    if(!field)return;
     field.innerHTML=offlineTeamField(curEv(),e.target.value);
     field.hidden=!field.innerHTML;
     return;

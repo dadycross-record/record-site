@@ -1033,20 +1033,8 @@ route('POST', '/api/register', async (req, res, u, body) => {
     if (div.type === 'team') {
       const t = body.team || {}, size = +div.size || 1;
       if (t.mode === 'create') {
-        const name = nm(t.name, 30).replace(/\s+/g,' ').trim().toUpperCase();
-        if (!name) throw bad('Укажите название команды');
-        if (!TEAM_NAME_RE.test(name) || name.split(' ').length > 5) throw bad('Название: 2–30 символов, до 5 слов; буквы, цифры, пробелы, +, -, точка и подчёркивание');
-        if (badTeamName(name)) throw bad('Название команды содержит недопустимое слово');
-        const ex = (await q('select * from teams where event_id=$1 and div_id=$2 and name=$3', [ev.id, div.id, name])).rows[0];
-        const live = ex ? (await q(`select count(*)::int n from registrations where event_id=$1 and div_id=$2 and team=$3 and status in ${INTEAM}`, [ev.id, div.id, name])).rows[0].n : 0;
-        if (ex && live > 0) throw bad('Команда с таким названием уже есть');
-        const nTeams = (await q(`select count(distinct team)::int n from registrations where event_id=$1 and div_id=$2 and status in ${ACTIVE}`, [ev.id, div.id])).rows[0].n;
-        if (div.limit && nTeams >= div.limit) throw bad('Лимит команд в категории набран');
-        const invite = rnd(16);
-        if (ex) await q('update teams set code_hash=$1, invite=$2, captain_reg=null where id=$3', ['', invite, ex.id]);
-        else await q(`insert into teams(event_id, div_id, name, code_hash, invite) values ($1,$2,$3,'',$4)`, [ev.id, div.id, name, invite]);
-        teamRow = (await q('select * from teams where event_id=$1 and div_id=$2 and name=$3', [ev.id, div.id, name])).rows[0];
-        team = name; role = 'main';
+        teamRow = await createCompetitionTeam(q, ev, div, t.name);
+        team = teamRow.name; role = 'main';
       } else {
         limit('team-join:' + u.id, 20, 3600e3);
         teamRow = t.mode === 'invite'
@@ -1118,6 +1106,21 @@ const SAME_MSG = p => `${p.first} ${p.last} уже записан(а) на эт�
 
 /* ---------- teams: captain, roster, requests, reserves ---------- */
 const shortName = p => `${(p && p.first) || ''} ${((p && p.last) || '').slice(0, 1)}${p && p.last ? '.' : ''}`.trim();
+async function createCompetitionTeam(q, ev, div, input) {
+  const name = nm(input, 30).replace(/\s+/g,' ').trim().toUpperCase();
+  if (!name) throw bad('Укажите название команды');
+  if (!TEAM_NAME_RE.test(name) || name.split(' ').length > 5) throw bad('Название: 2–30 символов, до 5 слов; буквы, цифры, пробелы, +, -, точка и подчёркивание');
+  if (badTeamName(name)) throw bad('Название команды содержит недопустимое слово');
+  const ex = (await q('select * from teams where event_id=$1 and div_id=$2 and name=$3', [ev.id, div.id, name])).rows[0];
+  const live = ex ? (await q(`select count(*)::int n from registrations where event_id=$1 and div_id=$2 and team=$3 and status in ${INTEAM}`, [ev.id, div.id, name])).rows[0].n : 0;
+  if (ex && live > 0) throw bad('Команда с таким названием уже есть');
+  const nTeams = (await q(`select count(distinct team)::int n from registrations where event_id=$1 and div_id=$2 and status in ${ACTIVE}`, [ev.id, div.id])).rows[0].n;
+  if (div.limit && nTeams >= div.limit) throw bad('Лимит команд в категории набран');
+  const invite = rnd(16);
+  if (ex) await q('update teams set code_hash=$1, invite=$2, captain_reg=null where id=$3', ['', invite, ex.id]);
+  else await q(`insert into teams(event_id, div_id, name, code_hash, invite) values ($1,$2,$3,'',$4)`, [ev.id, div.id, name, invite]);
+  return (await q('select * from teams where event_id=$1 and div_id=$2 and name=$3', [ev.id, div.id, name])).rows[0];
+}
 async function teamRoster(q, ev, div, name) {
   return (await q(`select r.id, r.user_id, r.person, r.status, r.team_role, r.due, r.paid, r.created_at from registrations r
     where r.event_id=$1 and r.div_id=$2 and r.team=$3 and r.status in ${INTEAM} order by r.created_at`, [ev, div, name])).rows;
@@ -1737,6 +1740,8 @@ route('POST', '/api/admin/regs/offline', async (req, res, u, body) => {
   const c = await rawContent();
   const ev = (c.EVENTS || []).find(e => e.id === body.event); if (!ev) throw bad('Старт не найден');
   const div = (ev.divisions || []).find(d => d.id === body.div); if (!div) throw bad('Выберите категорию');
+  const createTeam = body.createTeam === true;
+  if (createTeam && div.type !== 'team') throw bad('Выберите командную категорию');
   const pin = body.person || {}, person = cleanPerson(pin, false);
   if (!person.last || !person.first) throw bad('Укажите фамилию и имя');
   if (!person.dob) throw bad('Укажите дату рождения');
@@ -1750,8 +1755,12 @@ route('POST', '/api/admin/regs/offline', async (req, res, u, body) => {
   const out = await db.tx(async q => {
     await q('select pg_advisory_xact_lock(hashtext($1))', [`${ev.id}:${div.id}`]);
     if (await samePersonReg(q, ev, div, snap)) throw bad(SAME_MSG(snap));
-    let team = null;
-    if (div.type === 'team') {
+    let team = null, createdTeam = null;
+    if (createTeam) {
+      if (!mixRoom(div, [], sexOf({person}))) throw bad('В этой категории нет места для атлета этого пола');
+      createdTeam = await createCompetitionTeam(q, ev, div, body.team);
+      team = createdTeam.name;
+    } else if (div.type === 'team') {
       const name = str(body.team, 30);
       if (!name) throw bad('Выберите команду');
       team = (await q('select name from teams where event_id=$1 and div_id=$2 and name=$3', [ev.id, div.id, name])).rows[0]?.name;
@@ -1772,12 +1781,13 @@ route('POST', '/api/admin/regs/offline', async (req, res, u, body) => {
     await q(`insert into registrations(id, pub, user_id, event_id, div_id, who, person, size, price, due, paid, status, publish, photo, note, updated_by, team, team_role)
       values ($1,$2,null,$3,$4,'offline',$5,$6,$7,$7,$8,$9,$10,false,$11,$12,$13,$14)`,
       [id, rnd(10), ev.id, div.id, snap, size, price, paid, (body.paid || price === 0) ? 'paid' : 'new', !!body.publish, str(body.note, 500), 'offline:' + u.email, team, team ? 'main' : null]);
+    if (createdTeam) await q('update teams set captain_reg=$1 where id=$2', [id, createdTeam.id]);
     return (await q('select * from registrations where id=$1', [id])).rows[0];
   });
   await logConsent(req, 'offline:' + out.id, 'pd', out.id);
   if (body.publish) await logConsent(req, 'offline:' + out.id, 'publish', out.id);
   dirty();
-  return { order: { ...orderOut(out), email: '' } };
+  return { order: { ...orderOut(out), email: '', captain: createTeam } };
 });
 route('POST', '/api/admin/regs/link', async (req, res, u, body) => {
   need(u, 'owner', 'admin');
