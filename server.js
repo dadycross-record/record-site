@@ -588,24 +588,24 @@ route('GET','/api/admin/race-protocols/:id',async(req,res,u,body,{id})=>{
   const regs=await raceHeatRegistrations(ev);
   const plan=(await db.query('select plan from race_heat_plans where event_id=$1',[id])).rows[0]?.plan;
   const numbers=new Map();
-  // Only previously issued numbers are candidates. Reading this screen never allocates numbers.
+  // Use stored numbers in the admin importer, including unpublished assignments.
   if(plan){
     const board=raceHeats.build(ev,regs,raceHeats.settingsFor(ev,plan));
     for(const entry of Object.values(board.days).flat()){
       const assigned=plan.assignments?.[entry.key];
-      if(assigned?.number&&plan.published?.[assigned.day]){
+      if(assigned?.number){
         for(const regId of entry.ids)numbers.set(regId,String(assigned.number));
       }
     }
   }
   const names=new Map(ev.divisions.map(d=>[d.id,d.name]));
-  const candidates=regs.map(r=>({id:r.id,name:displayName(r),number:numbers.get(r.id)||'',category:names.get(r.div_id)||'',team:r.team||''}));
+  const candidates=regs.map(r=>({id:r.id,name:displayName(r),number:numbers.get(r.id)||'',category:names.get(r.div_id)||'',team:r.team||'',paid:r.status==='paid'}));
   const saved=(await db.query('select reg_id,protocol,filename,created_at::text as revision from race_protocols where event_id=$1 order by created_at,reg_id',[id])).rows;
   return {event:ev.name,candidates,saved};
 });
 route('POST','/api/admin/race-protocols/:id',async(req,res,u,body,{id})=>{
   need(u,'owner','admin');
-  await raceProtocolEvent(id);
+  const ev=await raceProtocolEvent(id);
   const regId=str(body.regId,100);
   if(!regId)throw bad('Выберите заявку');
   let protocol,pdf;
@@ -613,17 +613,39 @@ route('POST','/api/admin/race-protocols/:id',async(req,res,u,body,{id})=>{
   catch(e){throw bad(e.message);}
   const filename=str(body.filename,180)||'protocol.pdf';
   const fingerprint=sha(JSON.stringify(protocol));
-  const result=await db.query(
-    "insert into race_protocols(event_id,reg_id,fingerprint,protocol,filename,pdf,created_by) "+
-    "select $1,id,$3,$4,$5,$6,$7 from registrations where id=$2 and event_id=$1 and status in "+ACTIVE+
-    " on conflict do nothing returning reg_id,protocol,filename,created_at::text as revision",
-    [id,regId,fingerprint,JSON.stringify(protocol),filename,pdf,u.email]);
-  if(result.rows.length)return {saved:result.rows[0]};
-  const previous=(await db.query('select reg_id,fingerprint,protocol,filename,created_at::text as revision from race_protocols where event_id=$1 and (reg_id=$2 or fingerprint=$3)',[id,regId,fingerprint])).rows;
-  const same=previous.find(row=>row.reg_id===regId&&row.fingerprint===fingerprint);
-  if(same){const {fingerprint:alreadySaved,...saved}=same;return {saved};}
-  if(previous.length)throw new HttpError(409,'Протокол уже привязан или у этой заявки есть другой протокол. Сохранённые данные не изменились.');
-  throw new HttpError(404,'Действующая заявка на этот старт не найдена');
+  const official=body.saveTime===true;
+  const output=await db.tx(async q=>{
+    const reg=(await q('select div_id,status from registrations where id=$1 and event_id=$2 and status in '+ACTIVE+' for update',[regId,id])).rows[0];
+    if(!reg)throw new HttpError(404,'Действующая заявка на этот старт не найдена');
+    let workout, value;
+    if(official){
+      if(reg.status!=='paid')throw bad('Итоговое время можно внести после оплаты');
+      const workouts=divWorkoutsSrv(ev,reg.div_id);
+      if(workouts.length!==1||workouts[0].type!=='time')throw bad('В категории должно быть одно задание на время');
+      workout=workouts[0].id;
+      value=checkValue('time',protocol.total);
+    }
+    const result=await q(
+      'insert into race_protocols(event_id,reg_id,fingerprint,protocol,filename,pdf,created_by) values ($1,$2,$3,$4,$5,$6,$7) '+
+      'on conflict do nothing returning reg_id,protocol,filename,created_at::text as revision',
+      [id,regId,fingerprint,JSON.stringify(protocol),filename,pdf,u.email]);
+    let saved=result.rows[0];
+    if(!saved){
+      saved=(await q('select reg_id,protocol,filename,created_at::text as revision from race_protocols where event_id=$1 and reg_id=$2 and fingerprint=$3',
+        [id,regId,fingerprint])).rows[0];
+      if(!saved)throw new HttpError(409,'Протокол уже привязан или у этой заявки есть другой протокол. Сохранённые данные не изменились.');
+    }
+    if(!official)return {saved};
+    const inserted=await q(`insert into scores(reg_id,workout_id,value,state,reviewed_by) values ($1,$2,$3,'accepted',$4)
+      on conflict (reg_id,workout_id) do nothing returning id,reg_id,workout_id,value,state`,
+      [regId,workout,JSON.stringify(value),u.email]);
+    const score=inserted.rows[0]||(await q('select id,reg_id,workout_id,value,state from scores where reg_id=$1 and workout_id=$2',[regId,workout])).rows[0];
+    if(score?.state!=='accepted'||score.value!==value)
+      throw new HttpError(409,'У заявки уже есть результат. Снимите отметку, чтобы сохранить только PDF, или измените время в таблице результатов.');
+    return {saved,score:scoreOut(score)};
+  });
+  if(output.score)dirty();
+  return output;
 });
 route('DELETE','/api/admin/race-protocols/:id/:reg',async(req,res,u,body,{id,reg})=>{
   need(u,'owner','admin');

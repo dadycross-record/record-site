@@ -3558,7 +3558,7 @@ adminResults(){
       <select class="inp" id="rqDiv" aria-label="Категория"><option value="">Все категории</option>${divs.map(d=>`<option value="${d.id}" ${d.id===R.div?"selected":""}>${esc(d.name)}</option>`).join("")}</select></div>
     <div class="row wrap" style="gap:8px;margin:10px 0 4px;align-items:center"><div class="pills" role="tablist" style="margin:0"><button role="tab" aria-selected="${!R.miss}" data-rqmiss="0">Все</button><button role="tab" aria-selected="${R.miss}" data-rqmiss="1">Не внесено</button></div>
       <span class="muted small">Внесено <b>${done}</b> из <b>${total}</b></span><span class="sp"></span><button class="btn sm ghost" data-lbev="${ev.id}">Лидерборд</button>${["owner","admin"].includes(S.viewAs)?`<button class="btn sm ghost" data-act="rsxlsx">Excel</button>`:""}</div>
-    <div class="muted tiny" style="margin-bottom:6px">${race?'Итоговое время, например <b>12:54,15</b>. Enter сохраняет время и переводит к следующему атлету.':'Время до сотых — <b>12:54,15</b>; не уложился в лимит — число повторений; вес — кг. Сохраняется само по Enter или при переходе к другому полю; Enter — к следующему атлету. Пустое поле с жёлтой рамкой — результата ещё нет.'}</div>
+    <div class="muted tiny" style="margin-bottom:6px">${race?'Итоговое время, например <b>12:54,15</b>. Enter сохраняет время и переводит к следующему атлету. Публикация заходов не требуется.':'Время до сотых — <b>12:54,15</b>; не уложился в лимит — число повторений; вес — кг. Сохраняется само по Enter или при переходе к другому полю; Enter — к следующему атлету. Пустое поле с жёлтой рамкой — результата ещё нет.'}</div>
     ${judgeFilter(ev)}${divs.length ? (blocks || '<div class="empty">Никого не нашли</div>') : '<div class="empty">Нет оплаченных участников — вносить результаты пока некому.</div>'}${judgingPanel(ev)}</div>`,after:()=>{
     if(!protocols)return;
     const details=view.querySelector(".race-results-protocols");
@@ -3571,7 +3571,11 @@ adminResults(){
       slot.replaceChildren(host);
       import("/protocols/app.mjs").then(({mountProtocolImport})=>{
         host.textContent="";
-        return mountProtocolImport(host,ev.id);
+        return mountProtocolImport(host,ev.id,score=>{
+          ADM.SCORES=ADM.SCORES.filter(item=>item.reg!==score.reg||item.workout!==score.workout);
+          ADM.SCORES.push(score);
+          if(S.route==="adminResults"&&curEv()?.id===ev.id)render();
+        });
       }).catch(()=>{
         protocols.host=null;
         host.textContent="Не удалось загрузить импорт протоколов. Закройте раздел и откройте его снова.";

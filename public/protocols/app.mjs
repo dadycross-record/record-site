@@ -7,7 +7,7 @@ const template=`<main><p class="muted" id="event-title">Загрузка зая�
 <section class="panel detail" id="detail" aria-label="Проверка протокола"><p class="muted">Загрузка заявок…</p></section></div></main>
 <dialog id="pdf-dialog"><div class="head"><h2 id="pdf-name">Протокол PDF</h2><form method="dialog"><button>Закрыть</button></form></div><p id="pdf-status" class="muted" role="status"></p><div id="pdf-pages"></div></dialog>`;
 
-export async function mountProtocolImport(host,eventId){
+export async function mountProtocolImport(host,eventId,onScore){
 const root=host.attachShadow({mode:'open'});
 root.innerHTML='<link rel="stylesheet" href="'+styles+'">'+template;
 const $=id=>root.getElementById(id);
@@ -112,7 +112,7 @@ function showCandidates(r,matches){
  const holder=$('candidate-list');
  if(!holder)return;
  const q=$('candidate-query').value.toLocaleLowerCase('ru').replace(/ё/g,'е').trim();
- const items=q?candidates.filter(c=>participantLabel(c).toLocaleLowerCase('ru').replace(/ё/g,'е').includes(q)).slice(0,30):matches.slice(0,10).map(m=>m.candidate);
+ const items=q?candidates.filter(c=>(participantLabel(c)+" "+c.id).toLocaleLowerCase('ru').replace(/ё/g,'е').includes(q)).slice(0,30):matches.slice(0,10).map(m=>m.candidate);
  const current=candidates.find(c=>c.id===r.regId);
  if(current&&!items.some(c=>c.id===current.id))items.unshift(current);
  holder.innerHTML=items.map(c=>{
@@ -134,28 +134,35 @@ function render(){
  const duplicate=records.some(other=>other!==r&&other.protocol.number===p.number);
  const agreed=matches.length&&matches[0].rank===0&&matches.filter(m=>m.rank===0).length===1;
  const candidate=candidates.find(c=>c.id===r.regId);
- const status=r.confirmed?'Привязан':agreed?'Номер и ФИО совпали':matches.length?'Проверьте варианты':'Совпадений не найдено';
+ const canSaveTime=candidate?.paid&&p.total>0&&p.total<86400;
+ const status=r.confirmed?(r.timeSaved?'Протокол и время сохранены':'Привязан'):agreed?'Номер и ФИО совпали':matches.length?'Проверьте варианты':'Совпадений не найдено';
  $('detail').innerHTML='<div class="head"><div><h2>№'+esc(p.number)+' · '+esc(p.name)+'</h2><small>'+esc([p.category,p.journal&&('Журнал '+p.journal)].filter(Boolean).join(' · '))+'</small></div><span class="tag '+(r.confirmed?'ok':'')+'">'+status+'</span></div>'+
  '<div class="match"><h3>Привязка к заявке</h3><span class="muted">В PDF:</span> №'+esc(p.number)+' · '+esc(p.name)+
  (r.confirmed?'<p><span class="muted">На сайте:</span> '+esc(candidate?participantLabel(candidate):'Сохранённая заявка')+'</p>':
- '<p class="muted">'+(matches.length?'Проверьте ФИО и стартовый номер.':'Совпадений не найдено. Проверьте номер и ФИО или найдите заявку вручную.')+'</p>'+
- '<label for="candidate-query" class="sr">Найти заявку</label><input id="candidate-query" type="search" placeholder="Поиск по номеру, имени или фамилии"><div id="candidate-list"></div>')+'</div>'+
+ '<p class="muted">'+(matches.length?'Проверьте ФИО и категорию. Если номер назначен, сверьте и его.':'Совпадений не найдено. Проверьте номер и ФИО или найдите заявку вручную.')+'</p>'+
+ '<label for="candidate-query" class="sr">Найти заявку</label><input id="candidate-query" type="search" placeholder="Имя, фамилия или номер заявки"><div id="candidate-list"></div>')+'</div>'+
  '<div class="stats"><div><small>Старт</small><b>'+esc(p.start)+'</b></div><div><small>Итог из PDF</small><b>'+duration(p.total)+'</b></div><div><small>Сумма со штрафом</small><b>'+duration(calc)+'</b></div><div><small>Этапов в файле</small><b>'+completed+' из 8</b></div></div>'+
  (mismatch||completed!==8||duplicate?'<div class="notice">'+(mismatch?'Разница с итогом PDF: '+Math.abs(p.total-calc)+' сек. ':'')+(completed!==8?'Протокол неполный. ':'')+(duplicate?'В очереди есть другой протокол на этот номер.':'')+'</div>':'')+
  '<table class="table"><thead><tr><th>Этап</th><th>Бег 1 км</th><th>Станция</th><th>Время</th></tr></thead><tbody>'+Array.from({length:8},(_,i)=>{
  const stage=p.stages[i];return '<tr><td>'+(i+1)+'</td><td class="num">'+duration(stage?.run)+'</td><td>'+esc(stage?.station||'—')+'</td><td class="num">'+duration(stage?.stationTime)+'</td></tr>';
  }).join('')+'</tbody></table>'+
  '<div class="penalty"><h3>Штрафы</h3><p class="muted">'+(p.penalties.length?p.penalties.map(x=>esc(x.label)+' · +'+duration(x.time)).join('<br>'):p.penaltyTotal?'Общий штраф: +'+duration(p.penaltyTotal):'В файле не указаны')+'</p></div>'+
+ (!r.confirmed?'<label class="choice"><input type="checkbox" id="save-official-time" '+(!canSaveTime||saving?'disabled ':'')+(canSaveTime&&r.saveTime?'checked':'')+'> Сохранить итог из PDF как официальный результат</label><p class="muted tiny">Нужны оплаченная заявка и заполненное итоговое время. Публикация заходов не требуется.</p>':'')+
  '<div class="actions"><div>'+(r.files.length?r.files.map((file,i)=>'<button type="button" data-pdf="'+i+'">PDF'+(r.files.length>1?' '+(i+1):'')+'</button>').join(''):'<a class="button" href="'+fileUrl(r.regId)+'">Скачать PDF</a>')+'</div>'+
  (r.confirmed?'<button type="button" id="delete-protocol" '+(saving?'disabled':'')+'>Удалить протокол</button>':'<button class="primary" id="confirm" '+(!r.regId||saving?'disabled':'')+'>'+(saving?'Сохраняю…':'Подтвердить привязку')+'</button>')+
- '</div><p class="muted"><small>Привязка сохраняет протокол. Официальное время вводится отдельно в разделе «Результаты».</small></p><p class="error" role="status">'+esc(r.error||'')+'</p>';
+ '</div><p class="muted"><small>Время также можно внести вручную в разделе «Результаты».</small></p><p class="error" role="status">'+esc(r.error||'')+'</p>';
  if(!r.confirmed){
   showCandidates(r,matches);
   $('candidate-query').oninput=()=>showCandidates(r,matches);
   $('candidate-list').onchange=e=>{
    r.regId=e.target.value;
+   r.saveTime=false;
+   const checkbox=$('save-official-time');
+   checkbox.checked=false;
+   checkbox.disabled=saving||!candidates.find(c=>c.id===r.regId)?.paid||!(p.total>0&&p.total<86400);
    $('confirm').disabled=saving||!r.regId;
   };
+  $('save-official-time').onchange=e=>{r.saveTime=e.target.checked;};
   $('confirm').onclick=()=>confirmRecord(r);
  }
  if(r.confirmed)$('delete-protocol').onclick=()=>deleteRecord(r);
@@ -174,9 +181,11 @@ async function confirmRecord(r){
  saving=true;r.error='';render();
  try{
   const file=r.files[0];
-  const result=await request('POST',{regId:r.regId,protocol:r.protocol,filename:file.name,pdf:await readPdf(file)});
+  const result=await request('POST',{regId:r.regId,protocol:r.protocol,filename:file.name,pdf:await readPdf(file),saveTime:!!r.saveTime});
   if(!saved.some(row=>row.reg_id===r.regId))saved.push(result.saved);
   r.confirmed=true;
+  r.timeSaved=!!result.score;
+  if(result.score)onScore?.(result.score);
  }catch(e){r.error=e.message;}
  finally{saving=false;render();}
 }
