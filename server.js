@@ -578,7 +578,7 @@ async function raceHeatView(ev,u,{officialOnly=false,publishedOnly=false}={}){
   const result=raceHeats.build(ev,regs,cfg,canManage);
   if(canManage){
     const people=new Map(regs.map(r=>[r.id,r.person]));
-    result.pendingDays=[...new Set(Object.values(cfg.pendingMoves).map(a=>a.day))];
+    result.pendingDays=[...new Set([...Object.values(cfg.pendingMoves).map(a=>a.day),...result.recalculatedDays])];
     result.hasUnpublishedChanges=result.pendingDays.length>0;
     for(const rows of Object.values(result.days)){
       for(const row of rows){
@@ -599,7 +599,7 @@ async function raceHeatView(ev,u,{officialOnly=false,publishedOnly=false}={}){
    result.hasUnpublishedChanges=false;
    result.days=Object.fromEntries(Object.entries(result.days).filter(([day])=>cfg.published[day]));
    result.breaks=Object.fromEntries(Object.entries(result.breaks).filter(([day])=>cfg.published[day]));
-   for(const key of ['order','start','pending','payment','publishedPayment','rules','publishedRules','maxWave','divisionsByDay','unplacedByDay'])delete result[key];
+   for(const key of ['order','start','pending','payment','publishedPayment','rules','publishedRules','publishedStart','recalculatedDays','maxWave','divisionsByDay','unplacedByDay'])delete result[key];
    const kids=new Set((u?.kids||[]).map(k=>k.id));
    const own=new Set(u?regs.filter(r=>String(r.user_id)===String(u.id)||String(r.athlete_user)===String(u.id)||kids.has(r.who)).map(r=>r.id):[]);
    result.days=Object.fromEntries(Object.entries(result.days).map(([day,rows])=>[day,rows.map(x=>({name:x.name,divId:x.divId,day:x.day,size:x.size,wave:x.wave,lane:x.lane,start:x.start,number:x.number,team:x.team,myIds:x.ids.filter(id=>own.has(id))}))]));
@@ -751,11 +751,13 @@ route('POST','/api/admin/race/heats/:id',async(req,res,u,body,params)=>{
     cfg.order=body.order;
    }
    if(body.day!==undefined){
-    if(!(body.day in cfg.start))throw bad('Неверный день старта');
+    if(typeof body.day!=='string'||!Object.hasOwn(cfg.start,body.day))throw bad('Неверный день старта');
     if(raceHeats.parseTime(body.time)===null)throw bad('Время должно быть в формате 09:00');
-    if(cfg.published[body.day])throw bad('Время опубликованного дня меняется только через полный пересчёт');
     cfg.start[body.day]=body.time;
    }
+  }else if(action==='recalculate'){
+   try{cfg=raceHeats.recalculate(ev,regs,cfg,String(body.day||''),body.time);}
+   catch(e){throw bad(e.message);}
   }else if(action==='configureTiming'){
    try{cfg=raceHeats.configureRules(ev,cfg,String(body.day||''),body.rules);}
    catch(e){throw bad(e.message);}

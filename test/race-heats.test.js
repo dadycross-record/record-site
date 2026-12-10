@@ -35,6 +35,53 @@ test('the publication button can publish one day, then a different day and stage
  assert.equal(H.build(event,rows,both).days[event.date].find(row=>row.key==='reg:1').wave,10);
  assert.equal(H.build(event,rows,both).days[event.dateEnd].length,1);
 });
+test('a published legacy plan supports a new start time in a separate draft',()=>{
+ const day=event.date,other=event.dateEnd;
+ const published=H.publishReady(event,rows,{},[day,other]);
+ delete published.publishedStart;
+ const original=H.build(event,rows,published);
+ const staged=H.recalculate(event,rows,published,day,'11:15');
+ const restored=JSON.parse(JSON.stringify(staged));
+ const preview=H.build(event,rows,restored,true);
+ assert.deepEqual(preview.recalculatedDays,[day]);
+ assert.equal(preview.start[day],'11:15');
+ assert.equal(preview.publishedStart[day],'09:00');
+ assert.equal(preview.days[day][0].start,'11:15');
+ assert.deepEqual(H.build(event,rows,restored).days,original.days);
+ assert.deepEqual(preview.days[other],original.days[other]);
+ const official=H.publishReady(event,rows,restored,[day]);
+ assert.equal(official.publishedStart[day],'11:15');
+ assert.equal(H.build(event,rows,official).days[day][0].start,'11:15');
+ assert.deepEqual(H.build(event,rows,official,true).recalculatedDays,[]);
+ assert.throws(()=>H.recalculate(event,rows,official,day,'23:59'),/не помещаются/);
+});
+
+test('a full recalculation applies draft rules and keeps the numbers already assigned',()=>{
+ const day=event.date;
+ const official=H.publishReady(event,rows,{},[day]);
+ const bibs=new Map(H.build(event,rows,official).days[day].map(row=>[row.key,row.number]));
+ H.configureRules(event,official,day,{individual:2,team:3,interval:7,rests:{'race26-k8-f':15}});
+ const draft=H.recalculate(event,rows,official,day,'10:00');
+ const preview=H.build(event,rows,draft,true);
+ const republished=H.build(event,rows,H.publishChanges(event,rows,draft,day));
+ const schedule=board=>board.days[day].map(({key,wave,lane,start,number})=>({key,wave,lane,start,number}));
+ assert.deepEqual(schedule(republished),schedule(preview));
+ assert.equal(republished.days[day].find(row=>row.key==='reg:1').start,'10:22');
+ assert.ok(republished.days[day].every(row=>row.number===bibs.get(row.key)));
+ assert.ok(republished.days[day].every(row=>row.lane<=2));
+});
+test('changing only the first start keeps the prior manual allocations',()=>{
+ const day=event.date;
+ const original=H.publishReady(event,rows,{},[day]);
+ const manual=H.move(event,rows,original,'reg:2',day,8,2);
+ const published=H.publishChanges(event,rows,manual,day);
+ const shifted=H.recalculate(event,rows,published,day,'10:00');
+ const before=H.build(event,rows,published).days[day].find(row=>row.key==='reg:2');
+ const after=H.build(event,rows,shifted,true).days[day].find(row=>row.key==='reg:2');
+ assert.deepEqual([after.wave,after.lane,after.number,after.start],[before.wave,before.lane,before.number,'11:10']);
+ const committed=H.publishChanges(event,rows,shifted,day);
+ assert.deepEqual(H.build(event,rows,committed).days[day].find(row=>row.key==='reg:2'),after);
+});
 test('manual moves are staged, not visible publicly, then applied on full republish',()=>{
  const initial=H.publish(event,rows,{},event.date);
  const stable=H.build(event,rows,initial).days[event.date].find(x=>x.key==='reg:2');

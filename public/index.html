@@ -1469,7 +1469,7 @@ async function raceHeatsAction(ev,payload){
  const state=raceView();if(state.heatSaving||state.heatLoading)return;state.heatSaving=true;
  try{
   await api("POST","/api/admin/race/heats/"+encodeURIComponent(ev),payload);
-  if(await raceHeatsLoad(ev,true))toast(payload.action.startsWith("publish")?"Заходы опубликованы":"Настройки заходов сохранены");
+  if(await raceHeatsLoad(ev,true))toast(payload.action.startsWith("publish")?"Заходы опубликованы":payload.action==="recalculate"?"Черновик пересчитан":"Настройки заходов сохранены");
  }catch(err){toast(err.message||"Не удалось сохранить изменения");}finally{state.heatSaving=false;}
 }
 function filterHeatTable(di){
@@ -1519,7 +1519,7 @@ function heatTimingPanel(H,divs,day,di,published){
    const name=raceDivTitle(divs.get(id));
    return '<label class="arow"><span class="sp">'+esc(name)+'</span><input class="inp heat-number" type="number" step="1" inputmode="numeric" min="0" max="180" data-heat-rest="'+di+'" data-division="'+esc(id)+'" aria-label="Пауза после '+esc(name)+', мин" value="'+(rules.rests[id]||0)+'"><span class="small">мин</span></label>';
   }).join("")+
-  (published?'<div class="muted small">Для опубликованного дня новые настройки вступят в силу при полном перерасчёте и повторной публикации.</div>':'')+
+  (published?'<div class="muted small">Чтобы применить новые настройки к опубликованному дню, пересчитайте черновик и опубликуйте его.</div>':'')+
   '<div><button class="btn sm" data-heat-timing-save="'+di+'">Сохранить настройки заходов</button></div></div></details>';
 }
 function exportRaceHeats(ev,board,days,allDays){
@@ -1602,19 +1602,19 @@ function raceHeatsScreen(ev,head,publishedOnly=false){
  for(let di=0;di<days.length;di++){
   const day=days[di],pub=!!H.published?.[day],rows=H.days?.[day]||[],waves=[...new Set(rows.map(r=>r.wave))].sort((a,b)=>a-b);
   if(publishedOnly&&!pub)continue;
+  const recalculated=owner&&H.recalculatedDays?.includes(day);
   const time=H.start?.[day]||"09:00";
   const maxWave=H.maxWave?.[day]||144;
   const pauses=new Map((H.breaks?.[day]||[]).map(p=>[p.beforeWave,p]));
-  body+='<section class="card stack" style="margin-bottom:14px"><div class="row wrap" style="gap:8px"><b class="sp">'+esc(dayLabel(ev,day))+'</b><span class="chip '+(pub?'ok':'neutral')+'">'+(pub?'Опубликовано':'Черновик')+'</span></div>';
+  body+='<section class="card stack" style="margin-bottom:14px"><div class="row wrap" style="gap:8px"><b class="sp">'+esc(dayLabel(ev,day))+'</b><span class="chip '+(pub&&!recalculated?'ok':'neutral')+'">'+(recalculated?'Черновик пересчёта':pub?'Опубликовано':'Черновик')+'</span></div>';
   if(owner){
-   body+='<div class="row wrap" style="gap:8px"><label class="f" style="max-width:160px">Первый заход<input class="inp" type="time" id="raceFirst'+di+'" value="'+esc(time)+'" '+(pub?'disabled':'')+'></label>'+
-     (pub?'':'<button class="btn sm ghost" data-race-start="'+di+'">Сохранить начало</button>')+'</div>'+
-     (pub?(H.pendingDays?.includes(day)?'<button class="btn sm" data-race-publish="'+di+'|changes">Опубликовать перестановки</button><div class="muted small">Ниже черновик перестановок. Атлеты пока видят опубликованное время.</div>':'')+
-           '<button class="btn sm ghost" data-race-publish="'+di+'|full">Полный перерасчёт и повторная публикация</button>':'')+
-     '<div class="muted tiny">'+(pub?'Опубликованный состав · '+heatPaymentLabel(H.publishedPayment?.[day]||allHeatPayments)+'. Полный перерасчёт применит выбор из блока «Заявки для заходов».':'Этот список видишь только ты. При новых регистрациях черновик пересчитывается автоматически.')+'</div>';
+   body+='<div class="row wrap" style="gap:8px"><label class="f" style="max-width:160px">Первый заход<input class="inp" type="time" id="raceFirst'+di+'" value="'+esc(time)+'"></label>'+
+     (pub?'<button class="btn sm ghost" data-race-recalculate="'+di+'">Пересчитать черновик</button>':'<button class="btn sm ghost" data-race-start="'+di+'">Сохранить начало</button>')+'</div>'+
+     (pub&&H.pendingDays?.includes(day)?'<button class="btn sm" data-race-publish="'+di+'">'+(recalculated?'Опубликовать пересчёт':'Опубликовать перестановки')+'</button>':'')+
+     '<div class="muted tiny">'+(pub?'Сейчас опубликовано начало в '+esc(H.publishedStart?.[day]||time)+(recalculated?'. В таблице показан новый черновик.':'.'):'Этот список видишь только ты. При новых регистрациях черновик пересчитывается автоматически.')+'</div>';
    if(H.rules?.[day])body+=heatTimingPanel(H,divs,day,di,pub);
   }
-  if(owner&&H.vacancies?.[day]?.length)body+='<div class="muted small">Свободные места · '+H.vacancies[day].map(v=>'заход '+v.wave+', дорожка '+v.lane).join(' · ')+'</div>';
+  if(owner&&!recalculated&&H.vacancies?.[day]?.length)body+='<div class="muted small">Свободные места · '+H.vacancies[day].map(v=>'заход '+v.wave+', дорожка '+v.lane).join(' · ')+'</div>';
   if(!rows.length)body+='<div class="muted small">Пока нет готовых регистраций'+(owner?' для черновика.':' или опубликованных заходов.')+'</div>';
   if(rows.length){
    const opts=(items)=>items.map(([v,t])=>'<option value="'+esc(v)+'">'+esc(t)+'</option>').join("");
@@ -5059,7 +5059,7 @@ document.addEventListener("click", e=>{
     const ready=heatReadyDays([...new Set([ev.date,ev.dateEnd||ev.date])],board);
     const choice=document.getElementById("racePublishDayChoice")?.value||"all";
     const days=choice==="all"?ready:ready.filter(day=>day===choice);
-    if(!days.length||days.some(day=>!board.published?.[day])&&!heatPaymentIsApplied())return;
+    if(!days.length||days.some(day=>!board.published?.[day]||board.recalculatedDays?.includes(day))&&!heatPaymentIsApplied())return;
     if(!window.confirm("Опубликовать заходы на "+days.map(dShort).join(" и ")+"? Даты, время, дорожки и стартовые номера появятся в личных кабинетах."))return;
     return raceHeatsAction(ev.id,{action:"publishReady",days,revision:board.revision});
   }
@@ -5072,11 +5072,14 @@ document.addEventListener("click", e=>{
     [a[i],a[j]]=[a[j],a[i]];
     return raceHeatsAction(ev.id,{action:"configure",order:a});
   }
-  if(ds.raceStart!==undefined){
+  if(ds.raceStart!==undefined||ds.raceRecalculate!==undefined){
     if(!canManageRaceHeats(S.lb.ev))return;
-    const ev=EVENTS.find(x=>x.id===S.lb.ev),days=[...new Set([ev.date,ev.dateEnd||ev.date])],di=Number(ds.raceStart);
+    const recalculate=ds.raceRecalculate!==undefined;
+    if(recalculate&&!heatPaymentIsApplied())return;
+    const ev=EVENTS.find(x=>x.id===S.lb.ev),days=[...new Set([ev.date,ev.dateEnd||ev.date])],di=Number(ds.raceStart??ds.raceRecalculate);
     const time=document.getElementById("raceFirst"+di)?.value;
-    return raceHeatsAction(ev.id,{action:"configure",day:days[di],time});
+    if(!time)return toast("Укажите время первого захода");
+    return raceHeatsAction(ev.id,{action:recalculate?"recalculate":"configure",day:days[di],time,revision:raceView().heatData?.revision});
   }
   if(ds.heatTimingSave!==undefined){
     if(!canManageRaceHeats(S.lb.ev))return;
@@ -5089,21 +5092,14 @@ document.addEventListener("click", e=>{
      rests:Object.fromEntries(rests.filter(el=>Number(el.value)>0).map(el=>[el.dataset.division,Number(el.value)]))};
     return raceHeatsAction(ev.id,{action:"configureTiming",day,rules,revision:raceView().heatData?.revision});
   }
-  if(ds.racePublish){
+  if(ds.racePublish!==undefined){
     if(!canManageRaceHeats(S.lb.ev))return;
     const ev=EVENTS.find(x=>x.id===S.lb.ev),days=[...new Set([ev.date,ev.dateEnd||ev.date])];
-    const [di,mode]=ds.racePublish.split("|"),day=days[Number(di)];
+    const day=days[Number(ds.racePublish)],board=raceView().heatData;
     if(!day)return;
-    if(mode==="changes"){
-     if(window.confirm("Опубликовать перестановки на "+day+"? Атлеты увидят обновлённое время и дорожки.")){
-      return raceHeatsAction(ev.id,{action:"publishChanges",day,revision:raceView().heatData?.revision});
-     }
-     return;
-    }
-    if(!heatPaymentIsApplied())return;
-    const msg=mode==="full"?"Выполнить полный перерасчёт и повторно опубликовать заходы "+day+"? Время и номер у уже опубликованных атлетов могут измениться.":"Опубликовать заходы "+day+"? Атлеты увидят своё время, заход и стартовый номер.";
-    if(!window.confirm(msg))return;
-    return raceHeatsAction(ev.id,{action:"publish",day,full:mode==="full"});
+    if(board?.recalculatedDays?.includes(day)&&!heatPaymentIsApplied())return;
+    if(!window.confirm("Опубликовать обновлённые заходы на "+dShort(day)+"? Атлеты увидят новое расписание."))return;
+    return raceHeatsAction(ev.id,{action:"publishChanges",day,revision:board?.revision});
   }
   if(ds.heatExport!==undefined){
     const publicPage=publicHeatsPage(),eventId=publicPage?S.p.ev:S.lb.ev;
