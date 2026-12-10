@@ -1457,6 +1457,14 @@ function filterHeatTable(di){
 document.addEventListener("input",e=>{if(e.target.dataset.heatQuery!==undefined)filterHeatTable(e.target.dataset.heatQuery)});
 document.addEventListener("change",e=>{const d=e.target.dataset;if(d.heatCategory!==undefined||d.heatWave!==undefined)filterHeatTable(d.heatCategory??d.heatWave)});
 const canManageRaceHeats=event=>!!USER&&(["owner","admin"].includes(USER.role)||(USER.headEvents||[]).includes(event));
+function raceHeatsShortcut(ev){
+ return ev.id===RACE_EVENT_ID&&canManageRaceHeats(ev.id)?'<button class="btn sm" data-race-manage="'+esc(ev.id)+'">Заходы</button>':"";
+}
+function openRaceHeats(eventId){
+ S.lb.ev=eventId;S.lb.w=-1;S.lb.q="";S.lb.tab="ind";
+ const R=raceView();R.data=null;R.heatData=null;R.heatError="";R.mode="heats";R.kind="individual";R.age="all";
+ go("leaderboard",{manageHeats:true});
+}
 const allHeatPayments={paid:true,unpaid:true};
 const heatPaymentLabel=payment=>payment.paid&&payment.unpaid?"Оплаченные и неоплаченные":payment.paid?"Только оплаченные":"Только неоплаченные";
 const heatPaymentChoice=()=>({
@@ -1471,6 +1479,9 @@ function heatPaymentIsApplied(){
 }
 function raceHeatsScreen(ev,head){
  const R=raceView(),owner=canManageRaceHeats(ev.id),H=R.heatData&&R.heatData.eventId===ev.id?R.heatData:null;
+ if(S.p.manageHeats&&!owner)head+='<div class="card stack" style="margin-top:12px"><div class="muted small">'+
+  (USER?'Управление заходами доступно организатору и главному судье этого старта.':'Войдите под аккаунтом организатора или главного судьи, чтобы сформировать заходы.')+
+  '</div>'+(!USER?'<button class="btn sm" data-race-heats-login>Войти</button>':'')+'</div>';
  if(!H)return {title:null,html:head+'<div class="card stack" style="margin-top:12px"><b>Заходы по времени</b><div class="muted">'+esc(R.heatError||"Загружаю актуальные заходы…")+'</div><button class="btn sm" data-race-heats-refresh="'+esc(ev.id)+'">Обновить</button></div>',
   after:()=>{if(!R.heatLoading&&!R.heatError)raceHeatsLoad(ev.id);}};
  const divs=new Map(ev.divisions.map(d=>[d.id,d]));
@@ -2763,7 +2774,7 @@ function admEvRow(e){
   return `<div class="card stack"><div class="row">${statusChip(e.status)}<span class="sp"></span><span class="muted tiny">${e.format==="online"?"Онлайн":"Очный"} · ${e.date?dateRange(e):"без даты"}</span></div>
    <div style="font-family:var(--f-display);font-weight:600;font-size:16px;text-transform:uppercase">${esc(e.name||"Без названия")}</div>
    <div class="muted small">${e.divisions.length} категорий · ${taken} записано${e.status==="open"?` · регистрация до ${dShort(e.regTo)}`:""}${nNew?` · <b style="color:var(--accent)">${nNew} ${nNew===1?"заявка ждёт":"заявок ждут"} оплаты</b>`:""}</div>
-   <div class="row wrap"><button class="btn sm" data-adm-ev="${e.id}">Изменить</button><button class="btn sm ghost" data-adm-people="${e.id}">Участники</button><button class="btn sm ghost" data-adm-res="${e.id}">Результаты</button></div></div>`;
+   <div class="row wrap">${raceHeatsShortcut(e)}<button class="btn sm ${e.id===RACE_EVENT_ID?"ghost":""}" data-adm-ev="${e.id}">Изменить</button><button class="btn sm ghost" data-adm-people="${e.id}">Участники</button><button class="btn sm ghost" data-adm-res="${e.id}">Результаты</button></div></div>`;
 }
 const ROLE_L = {owner:"Владелец",admin:"Организатор",head_judge:"Главный судья",judge:"Судья",athlete:"Участник"};
 const ADMIN_ROUTES = ["adminClubEdit","adminClub","admin","adminEvent","adminDiv","adminWod","adminSch","adminPeople","adminPromo","adminResults","adminAthlete","adminAudit","adminCrewStats"];
@@ -3649,27 +3660,19 @@ adminResults(){
   }};
 },
 adminPeople(){
-  const ev=curEv(); if (!ev) return {title:"Участники",after:t==="finance"?()=>{
-    const f=financeState(ev);
-    if(!f.data&&!f.loading&&!f.error)loadFinance(ev);
-    filterFinance();previewFinanceOperation();
-  }:undefined, html:'<div class="empty">Старт не найден</div>'};
+  const ev=curEv(); if (!ev) return {title:"Участники",html:'<div class="empty">Старт не найден</div>'};
   const regs = ADM.REGS.filter(o=>o.event===ev.id), nNew = regs.filter(o=>o.status==="new").length;
   const crew = ADM.CREW.filter(c=>c.event===ev.id), nReq = crew.filter(c=>c.status==="request").length;
   const judge = S.viewAs==="judge";
   const t = ["stats","regs","crew","finance"].includes(adm.ptab) ? adm.ptab : "stats";
-  if (judge) return {title:"Участники",after:t==="finance"?()=>{
-    const f=financeState(ev);
-    if(!f.data&&!f.loading&&!f.error)loadFinance(ev);
-    filterFinance();previewFinanceOperation();
-  }:undefined, html:'<div class="empty">Раздел для организатора</div>'};
+  if (judge) return {title:"Участники",html:'<div class="empty">Раздел для организатора</div>'};
   const tabs = `<div class="admtabs" role="tablist">
     <button role="tab" aria-selected="${t==="stats"}" data-ptab="stats"><b>Участники</b><span>статистика старта</span></button>
     <button role="tab" aria-selected="${t==="regs"}" data-ptab="regs"><b>Заявки${nNew?` <i class="tabn">${nNew}</i>`:""}</b><span>${nNew?`${nNew} не обработано`:"все обработаны"}</span></button>
     <button role="tab" aria-selected="${t==="crew"}" data-ptab="crew"><b>Судьи и волонтёры${nReq?` <i class="tabn">${nReq}</i>`:""}</b><span>заявки и команда старта</span></button>
     <button role="tab" aria-selected="${t==="finance"}" data-ptab="finance"><b>Финансы</b><span>оплаты и возвраты</span></button>
     </div>
-    <div class="row wrap" style="margin:-4px 0 14px"><button class="btn sm ghost" data-adm-res="${ev.id}">Ввод результатов</button><button class="btn sm ghost" data-lbev="${ev.id}">Лидерборд</button></div>`;
+    <div class="row wrap" style="margin:-4px 0 14px">${raceHeatsShortcut(ev)}<button class="btn sm ghost" data-adm-res="${ev.id}">Ввод результатов</button><button class="btn sm ghost" data-lbev="${ev.id}">Лидерборд</button></div>`;
   const body = t==="regs" ? `${nNew?`<div class="rule small" style="margin:0 0 4px">Подсвечены заявки, по которым ещё нет оплаты: <b>${nNew}</b>. Когда участник оплатил — выберите «Оплачен» в статусе справа или откройте заявку по фамилии.</div>`:""}
       ${offlineForm(ev)}
       ${regs.length ? regTable(ev, regs) : '<div class="empty">Заявок пока нет</div>'}
@@ -4921,12 +4924,8 @@ document.addEventListener("click", e=>{
     if(ds.finderInvite)return finderWrite(ev,{action:"invite",id:ds.finderInvite,team:Number(ds.finderCap)});
     if(ds.finderJoin){const t=finderState.data?.teams.find(t=>String(t.id)===ds.finderJoin&&t.open),div=ev.divisions.find(d=>d.id===t?.div);if(!t||!div)return;S.who="me";if(!profileReady())return go("profile",{edit:true,then:"leaderboard"});const why=eligibility(ev,div);if(why)return toast(why);if(!finderCompatible(ev,t))return toast("Эта команда вам не подходит или вы уже подали заявку");S.reg={ev,div,team:t.name,newTeam:false,teamReq:{mode:"join",name:t.name},who:"me",f:{size:"L",promo:"",promoOk:false,promoMsg:"",c1:false,c2:false,c3:false}};return go("form",{});}
   }
-  if(ds.raceManage){
-    S.lb.ev=ds.raceManage;S.lb.w=-1;S.lb.q="";S.lb.tab="ind";
-    const R=raceView();R.data=null;R.heatData=null;R.mode="heats";R.kind="individual";R.age="all";
-    raceHeatsLoad(ds.raceManage,true);
-    return tab("leaderboard",true);
-  }
+  if(ds.raceManage)return openRaceHeats(ds.raceManage);
+  if(ds.raceHeatsLogin!==undefined)return needLogin("Войдите, чтобы управлять заходами Гонки Рекорда");
   if(ds.raceHeatsRefresh){raceView().heatData=null;raceHeatsLoad(ds.raceHeatsRefresh,true);return;}
   if(ds.raceFormHeats){
     if(!canManageRaceHeats(ds.raceFormHeats))return;
@@ -5275,7 +5274,10 @@ function openRacePost(){
   return true;
 }
 openInvite(); openKidInvite(); openRacePost();
-window.addEventListener("hashchange", ()=>{ if (!openRacePost() && (openInvite() || openKidInvite())) render(); });
+window.addEventListener("hashchange", ()=>{
+ if(location.hash==="#race-heats"&&LOADED)return openRaceHeats(RACE_EVENT_ID);
+ if(!openRacePost()&&(openInvite()||openKidInvite()))render();
+});
 if (location.hash==="#comp") S.route="home";
 render();
 (async()=>{
@@ -5285,9 +5287,10 @@ render();
   await sessionTask;
   markMe();
   LOADED = true;
-  const fresh = location.hash==="#race" || /^#(join|kid)=/.test(location.hash) || S.route==="invite" || S.route==="kidInvite";
+  const heatLink=location.hash==="#race-heats";
+  const fresh = heatLink || location.hash==="#race" || /^#(join|kid)=/.test(location.hash) || S.route==="invite" || S.route==="kidInvite";
   const y = fresh ? null : navRestore();
-  try { render(); } catch(e){ console.error(e); HIST.list=[]; HIST.cur=-1; S.route="club"; S.p={}; S.stack=[]; render(); }
+  try { if(heatLink)openRaceHeats(RACE_EVENT_ID);else render(); } catch(e){ console.error(e); HIST.list=[]; HIST.cur=-1; S.route="club"; S.p={}; S.stack=[]; render(); }
   if (y) setTimeout(()=>window.scrollTo(0, y), 50);
   cookieBar(); mkStart();
   const startRefresh=()=>setTimeout(()=>{
