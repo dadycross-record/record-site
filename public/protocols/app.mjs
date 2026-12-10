@@ -61,7 +61,7 @@ function parseLines(lines){
   if(/^Штраф$/iu.test(label)){penaltyTotal=secs(time);section='penalties';continue;}
   if(section==='penalties'){penalties.push({label,time:secs(time)});continue;}
   if(section==='done')continue;
-  if(/^Бег\s+1\s*км/iu.test(label))stages.push({run:secs(time),station:'',stationTime:null});
+  if(/^Бег\s+(?:(?:1|0[,.]5)\s*км|(?:500|1000)\s*м)(?:$|[\s(.,·])/iu.test(label))stages.push({run:secs(time),station:'',stationTime:null});
   else if(stages.length&&!stages.at(-1).station)Object.assign(stages.at(-1),{station:label,stationTime:secs(time)});
  }
  return {number:ident[1],category:ident[2]||'',name,start:lines[start].replace(/^Старт\s*/u,''),stages,penalties,total,penaltyTotal,journal};
@@ -143,7 +143,7 @@ function render(){
  '<label for="candidate-query" class="sr">Найти заявку</label><input id="candidate-query" type="search" placeholder="Имя, фамилия или номер заявки"><div id="candidate-list"></div>')+'</div>'+
  '<div class="stats"><div><small>Старт</small><b>'+esc(p.start)+'</b></div><div><small>Итог из PDF</small><b>'+duration(p.total)+'</b></div><div><small>Сумма со штрафом</small><b>'+duration(calc)+'</b></div><div><small>Этапов в файле</small><b>'+completed+' из 8</b></div></div>'+
  (mismatch||completed!==8||duplicate?'<div class="notice">'+(mismatch?'Разница с итогом PDF: '+Math.abs(p.total-calc)+' сек. ':'')+(completed!==8?'Протокол неполный. ':'')+(duplicate?'В очереди есть другой протокол на этот номер.':'')+'</div>':'')+
- '<table class="table"><thead><tr><th>Этап</th><th>Бег 1 км</th><th>Станция</th><th>Время</th></tr></thead><tbody>'+Array.from({length:8},(_,i)=>{
+ '<table class="table"><thead><tr><th>Этап</th><th>Бег</th><th>Станция</th><th>Время</th></tr></thead><tbody>'+Array.from({length:8},(_,i)=>{
  const stage=p.stages[i];return '<tr><td>'+(i+1)+'</td><td class="num">'+duration(stage?.run)+'</td><td>'+esc(stage?.station||'—')+'</td><td class="num">'+duration(stage?.stationTime)+'</td></tr>';
  }).join('')+'</tbody></table>'+
  '<div class="penalty"><h3>Штрафы</h3><p class="muted">'+(p.penalties.length?p.penalties.map(x=>esc(x.label)+' · +'+duration(x.time)).join('<br>'):p.penaltyTotal?'Общий штраф: +'+duration(p.penaltyTotal):'В файле не указаны')+'</p></div>'+

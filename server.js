@@ -532,6 +532,7 @@ route('GET', '/api/race/history/:registration', async (req, res, u, body, params
   return {
     event: event.name, category: division.name, level: division.level, row,
     history: index.forRegistration(order.id),
+    runMeters: division.kind === "first" ? 500 : 1000,
     stages
   };
 });
