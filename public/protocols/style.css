@@ -3,3 +3,12 @@
 select,input[type="search"]{font:inherit;color:inherit;background:#111;border:1px solid var(--line);border-radius:8px;padding:8px;width:100%;margin:4px 0 8px} .choice{display:block;margin:7px 0}.choice input{margin-right:7px}.actions>div{display:flex;flex-wrap:wrap;gap:6px}.saved-list{margin-top:22px;border-top:1px solid var(--line);padding-top:12px}.saved-list a{color:var(--accent);overflow-wrap:anywhere}
 
 :host{display:block;color-scheme:dark;min-width:0;background:transparent}:host main{max-width:none;padding:0;margin:0}:host .layout{margin-top:12px}:host button{white-space:normal}
+
+.stage-editor{display:grid;gap:8px;margin:12px 0}
+.stage-editor fieldset{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px 10px;min-width:0;margin:0;padding:8px 10px 10px;border:1px solid var(--line);border-radius:8px}
+.stage-editor legend{padding:0 4px;font-weight:700}
+.stage-editor label{display:grid;gap:3px;min-width:0;font-size:12px}
+.stage-editor label:has([data-field="station"]){grid-column:1/-1}
+.stage-editor input{min-width:0;width:100%;padding:7px;font:inherit;font-size:16px;background:#111;color:inherit;border:1px solid var(--line);border-radius:6px}
+.stage-editor input[aria-invalid="true"]{border-color:#ffb6a7}
+@media(min-width:1050px){.stage-editor fieldset{grid-template-columns:minmax(0,1fr) minmax(0,2fr) minmax(0,1fr)}.stage-editor label:has([data-field="station"]){grid-column:auto}}
