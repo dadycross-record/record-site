@@ -5,6 +5,7 @@ const fs = require('fs');
 const { Pool } = require('../lib/pg');
 const backup = require('../lib/backup');
 const { statements: operationsSchema } = require('../lib/operations-schema');
+const { migrateFinance } = require('../lib/finance-schema');
 
 test('incomplete backup is rejected before any database operation', async () => {
   let called = false;
@@ -25,9 +26,16 @@ test('PostgreSQL: children, guardian links, rollback and sequences survive recov
     await db.query("INSERT INTO users(id,email) VALUES (7,'parent@example.test')");
     await db.query("INSERT INTO kids(id,first,last,owner_user) VALUES ('kidtest','Test','Child',7)");
     await db.query("INSERT INTO kid_guardians(kid_id,user_id) VALUES ('kidtest',7)");
+    await db.query(`INSERT INTO registrations(id,pub,event_id,div_id,who,person,status,paid,due)
+      VALUES ('paid-reg','pr','old-event','old-div','offline','{}','paid',3500,3500)`);
+    const oldDump=JSON.parse(JSON.stringify(await backup.snapshot(db)));
+    await db.tx(migrateFinance);
     const dump = JSON.parse(JSON.stringify(await backup.snapshot(db)));
+    await assert.rejects(backup.restore(db,oldDump),/не содержит действующий финансовый журнал/);
     await db.query("UPDATE kids SET first='changed'");
     await backup.restore(db, dump);
+    assert.equal(dump.version,4);
+    assert.equal((await db.query("SELECT delta FROM financial_operations WHERE reg_id='paid-reg'")).rows[0].delta,3500);
     assert.equal((await db.query('SELECT first FROM kids')).rows[0].first, 'Test');
     assert.equal((await db.query('SELECT user_id FROM kid_guardians')).rows[0].user_id, 7);
     assert.equal((await db.query("INSERT INTO users(email) VALUES ('next@example.test') RETURNING id")).rows[0].id, 8);

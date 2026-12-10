@@ -12,6 +12,8 @@ const { raceStageResults } = require('./lib/race-stage-results');
 const { isRace, raceHistory } = require('./lib/race-history');
 const raceHeats = require('./lib/race-heats');
 const { cleanProtocol, cleanPdf } = require('./lib/race-protocol');
+const finance = require('./lib/finance');
+const { migrateFinance } = require('./lib/finance-schema');
 const recordCup = require('./data/record-cup-teams-2026.json');
 const archiveHistory = require('./lib/archive-history');
 const mail = require('./lib/mail');
@@ -148,9 +150,6 @@ function logClientIpShape(req) {
 const SCHEMA = `
 create table if not exists content (id int primary key, data jsonb not null, updated_at timestamptz not null default now(), updated_by text);
 create table if not exists race_heat_plans (event_id text primary key, plan jsonb not null default '{}'::jsonb, updated_at timestamptz not null default now(), updated_by text);
-create table if not exists race_protocols (event_id text not null, reg_id text not null references registrations(id) on delete cascade,
-  fingerprint text not null, protocol jsonb not null, filename text not null, pdf text not null, created_by text not null,
-  created_at timestamptz not null default now(), primary key(event_id,reg_id), unique(event_id,fingerprint));
 create table if not exists users (id bigserial primary key, email text unique not null, created_at timestamptz not null default now(), profile jsonb not null default '{}', kids jsonb not null default '[]');
 create table if not exists team_finder_ads (id text primary key,event_id text not null,user_id bigint not null references users(id) on delete cascade,div_id text not null,who text not null,team_id bigint,name text not null,created_at timestamptz not null default now());
 create table if not exists login_codes (email text primary key, code_hash text not null, expires_at timestamptz not null, attempts int not null default 0, sent_at timestamptz not null default now());
@@ -162,6 +161,9 @@ create table if not exists registrations (id text primary key, pub text unique n
   event_id text not null, div_id text not null, who text not null, person jsonb not null, team text, size text, promo text, price int not null default 0, due int not null default 0, paid int not null default 0,
   status text not null, publish boolean not null default false, photo boolean not null default false);
 create index if not exists registrations_ev on registrations(event_id, div_id);
+create table if not exists race_protocols (event_id text not null, reg_id text not null references registrations(id) on delete cascade,
+  fingerprint text not null, protocol jsonb not null, filename text not null, pdf text not null, created_by text not null,
+  created_at timestamptz not null default now(), primary key(event_id,reg_id), unique(event_id,fingerprint));
 alter table registrations add column if not exists note text;
 alter table registrations add column if not exists updated_by text;
 create table if not exists crew (id bigserial primary key, event_id text not null, name text not null, phone text, contact text, role text not null, status text not null default 'request',
@@ -215,8 +217,8 @@ create table if not exists scores (id bigserial primary key, reg_id text not nul
 create table if not exists backups (id bigserial primary key, created_at timestamptz not null default now(), kind text not null, size int not null, rows int not null, data bytea not null);
 create table if not exists consents (id bigserial primary key, created_at timestamptz not null default now(), subject text not null, kind text not null, version text not null, ip text, ua text, ref text);
 `;
-const ACTIVE = `('new','paid','refund_requested')`;
-const INTEAM = `('new','paid','refund_requested','pending','reserve')`;
+const ACTIVE = `('new','paid')`;
+const INTEAM = `('new','paid','pending','reserve')`;
 const TEAM_NAME_RE = /^[A-Za-zА-Яа-яЁё0-9][A-Za-zА-Яа-яЁё0-9 ._+\-]{1,29}$/u;
 const TEAM_BAD_ROOTS = ['хуй','хуе','хуё','пизд','еба','ебл','бля','бляд','сук','шлюх','мраз','говн','мудак','дебил','fuck','shit','bitch','dick','piss','cunt','whore','asshole','motherfuck'];
 const badTeamName = v => TEAM_BAD_ROOTS.some(x=>String(v||'').toLocaleLowerCase('ru').replace(/ё/g,'е').includes(x.replace(/ё/g,'е')));
@@ -244,6 +246,7 @@ async function init() {
   );
   await db.query('delete from sessions where expires_at < now()');
   await db.query('delete from login_codes where expires_at < now()');
+  await db.tx(migrateFinance);
 }
 
 /* ---------- content, teams and live results ---------- */
@@ -351,7 +354,7 @@ async function publicContent() {
 const divWorkoutsSrv = (ev, divId) => (ev.workouts || []).filter(w => !w.divs || !w.divs.length || w.divs.includes(divId));
 async function liveResults(EVENTS) {
   const { rows } = await db.query(`select s.workout_id, s.value, r.id reg, r.pub, r.event_id, r.div_id, r.team, r.person, r.publish
-    from scores s join registrations r on r.id=s.reg_id where s.state='accepted' and r.status in ${ACTIVE} order by s.created_at`);
+    from scores s join registrations r on r.id=s.reg_id where s.state='accepted' order by s.created_at`);
   const registrations = (await db.query(`select id, pub, event_id, div_id, team, person, publish from registrations where status in ${ACTIVE} order by created_at`)).rows;
   const members = registrations.filter(r=>r.team);
   const RES = {};
@@ -406,7 +409,9 @@ async function sessionOf(req) {
   if (!rows.length) return null;
   const u = rows[0];
   u.kids = await kidsOf(u.id);
-  u.role = isOwner(u.email) ? 'owner' : ((await db.query('select role from staff where email=$1', [u.email])).rows[0] || {}).role || 'athlete';
+  const staff=(await db.query('select role,name from staff where email=$1',[u.email])).rows[0];
+  u.role = isOwner(u.email) ? 'owner' : staff?.role || 'athlete';
+  u.staffName = staff?.name;
   return u;
 }
 const need = (u, ...roles) => {
@@ -482,7 +487,8 @@ async function raceData(events) {
   const registrations = (await db.query(
     `select id, pub, event_id, div_id, who, user_id, athlete_user, person, team, status, team_role
     from registrations where event_id in (select jsonb_array_elements_text($1::jsonb))
-    and status in ('new','paid','refund_requested') order by created_at`, [ids])).rows;
+    and (status in ${ACTIVE} or exists (select 1 from scores s where s.reg_id=registrations.id and s.state='accepted'))
+    order by created_at`, [ids])).rows;
   const scores = (await db.query(
     `select s.reg_id, s.workout_id, s.value, s.state from scores s join registrations r on r.id=s.reg_id
     where r.event_id in (select jsonb_array_elements_text($1::jsonb)) and s.state='accepted' order by s.created_at`, [ids])).rows;
@@ -544,7 +550,7 @@ const raceHeatEvent = async id => {
  return ev;
 };
 const raceHeatRegistrations = async (ev,q=db.query.bind(db)) =>
- (await q("select id, pub, event_id, div_id, person, team, status, user_id, athlete_user, created_at from registrations where event_id=$1 and status in ('new','paid','refund_requested') order by created_at,id",[ev.id])).rows;
+ (await q(`select id, pub, event_id, div_id, person, team, status, paid, due, waiver, user_id, athlete_user, created_at from registrations where event_id=$1 and status in ${ACTIVE} order by created_at,id`,[ev.id])).rows;
 const raceHeatAllowed = async (u,event)=>!!u&&(['owner','admin'].includes(u.role)||(await headJudgeEvents(u)).includes(event));
 // The published snapshot is incrementally extended for new registrants only. Existing
 // wave/time/number allocations remain locked, even if a participant cancels.
@@ -569,7 +575,13 @@ async function raceHeatView(ev,u){
   const canManage=await raceHeatAllowed(u,ev.id);
   const result=raceHeats.build(ev,regs,cfg,canManage);
   result.hasUnpublishedChanges=canManage&&Object.keys(cfg.pendingMoves||{}).length>0;
-  if(!canManage){
+   if(canManage){
+    result.vacancies=Object.fromEntries(Object.entries(board.days).filter(([day])=>cfg.published[day]).map(([day,rows])=>{
+     const occupied=new Set(rows.map(row=>row.wave+'|'+row.lane));
+     return [day,[...new Map(Object.values(cfg.assignments).filter(a=>a.day===day&&!occupied.has(a.wave+'|'+a.lane))
+      .map(a=>[a.wave+'|'+a.lane,{wave:a.wave,lane:a.lane,number:a.number}])).values()]];
+    }));
+   }else{
    result.days=Object.fromEntries(Object.entries(result.days).filter(([day])=>cfg.published[day]));
    delete result.order;delete result.start;delete result.pending;delete result.payment;delete result.publishedPayment;
    result.days=Object.fromEntries(Object.entries(result.days).map(([day,rows])=>[day,rows.map(x=>({name:x.name,divId:x.divId,day:x.day,size:x.size,wave:x.wave,lane:x.lane,start:x.start,number:x.number,team:x.team,myIds:u?x.ids.filter(id=>regs.some(r=>r.id===id&&(String(r.user_id)===String(u.id)||String(r.athlete_user)===String(u.id)))):[]}))]));
@@ -736,7 +748,8 @@ async function unlinkedHistoryForPeople(people) {
   if (!events.length) return [];
   const rows = (await db.query(`select pub, event_id, div_id, person, team from registrations
     where user_id is null and athlete_user is null and who in ('me','offline')
-      and status in ('paid','refund_requested') and event_id in (select jsonb_array_elements_text($1::jsonb))`,
+      and (status='paid' or exists (select 1 from scores s where s.reg_id=registrations.id and s.state='accepted'))
+      and event_id in (select jsonb_array_elements_text($1::jsonb))`,
     [JSON.stringify(events.map(e => e.id))])).rows;
   return candidates.flatMap(x => archiveHistory.historyForLegacyRows(rows, x.person, events, x.who));
 }
@@ -763,8 +776,19 @@ route('GET', '/api/session', async (req, res, u) => {
       .map(c => ({ id: Number(c.id), event: c.event_id, role: c.role, status: c.status, withdrawn: c.status==='declined' && !!(c.info||{}).withdrawn, avail: c.avail || [] })),
   };
 });
-const myOrders = async uid => (await db.query(`select * from registrations where user_id=$1 or athlete_user=$1 or (who <> 'me' and who in (select kid_id from kid_guardians where user_id=$1)) order by created_at`, [uid])).rows
-  .map(r => ({ ...orderOut(r), mine: Number(r.user_id) === Number(uid), self: (r.who === 'me' && Number(r.user_id) === Number(uid)) || Number(r.athlete_user) === Number(uid) }));
+const ownRegistrations = `(user_id=$1 or athlete_user=$1 or (who <> 'me' and who in (select kid_id from kid_guardians where user_id=$1)))`;
+async function myOrders(uid) {
+  const regs=(await db.query(`select * from registrations where ${ownRegistrations} order by created_at`,[uid])).rows;
+  const ops=(await db.query(`select f.* from financial_operations f where f.reg_id in
+    (select id from registrations where ${ownRegistrations}) order by f.created_at desc,f.id desc`,[uid])).rows;
+  const rows=new Map(finance.report(regs,ops).rows.map(r=>[r.id,r]));
+  return regs.map(r=>{
+    const f=rows.get(r.id);
+    return { ...orderOut(r), mine: Number(r.user_id) === Number(uid),
+      self: (r.who === 'me' && Number(r.user_id) === Number(uid)) || Number(r.athlete_user) === Number(uid),
+      finance: {state:f.state,paid:f.paid,refunded:f.refunded,balance:f.balance,debt:f.debt} };
+  });
+}
 const orderOut = r => ({ waiver: r.waiver || '', role: r.team_role || null, note: r.note || '', id: r.id, pub: r.pub, event: r.event_id, div: r.div_id, who: r.who, person: r.person, team: r.team, size: r.size, promo: r.promo,
   price: r.price, due: r.due, paid: r.paid, status: r.status, date: new Date(r.created_at.getTime() + 8 * 3600e3).toISOString().slice(0, 10), publish: r.publish });
 
@@ -1074,7 +1098,7 @@ route('POST', '/api/register', async (req, res, u, body) => {
         const main = (await q(`select count(*)::int n from registrations where event_id=$1 and div_id=$2 and team=$3 and status in ${ACTIVE}`, [ev.id, div.id, teamRow.name])).rows[0].n;
         if (!main) throw bad('Такой команды нет');
         team = teamRow.name;
-        const mainRows = (await teamRoster(q, ev.id, div.id, teamRow.name)).filter(r => ['new', 'paid', 'refund_requested'].includes(r.status));
+        const mainRows = (await teamRoster(q, ev.id, div.id, teamRow.name)).filter(r => ['new', 'paid'].includes(r.status));
         const sx = person.gender === 'F' ? 'f' : 'm';
         if (t.mode === 'invite') { if (main < size && mixRoom(div, mainRows, sx)) role = 'main'; else { role = 'reserve'; initial = 'reserve'; } }
         else initial = 'pending';
@@ -1151,9 +1175,9 @@ async function createCompetitionTeam(q, ev, div, input) {
   else await q(`insert into teams(event_id, div_id, name, code_hash, invite) values ($1,$2,$3,'',$4)`, [ev.id, div.id, name, invite]);
   return (await q('select * from teams where event_id=$1 and div_id=$2 and name=$3', [ev.id, div.id, name])).rows[0];
 }
-async function teamRoster(q, ev, div, name) {
-  return (await q(`select r.id, r.user_id, r.person, r.status, r.team_role, r.due, r.paid, r.created_at from registrations r
-    where r.event_id=$1 and r.div_id=$2 and r.team=$3 and r.status in ${INTEAM} order by r.created_at`, [ev, div, name])).rows;
+async function teamRoster(q, ev, div, name, lock=false) {
+  return (await q(`select r.* from registrations r
+    where r.event_id=$1 and r.div_id=$2 and r.team=$3 and r.status in ${INTEAM} order by r.created_at,r.id ${lock?'for update':''}`, [ev, div, name])).rows;
 }
 async function myTeams(uid) {
   const mine = (await db.query(`select distinct r.event_id, r.div_id, r.team from registrations r where r.user_id=$1 and r.team is not null and r.status in ${INTEAM}`, [uid])).rows;
@@ -1281,7 +1305,7 @@ route('POST','/api/team-finder/:id',async(req,res,u,body,p)=>{
   const t=(await db.query('select t.id,t.div_id,t.name,r.user_id from teams t join registrations r on r.id=t.captain_reg where t.id=$1 and t.event_id=$2 and r.user_id=$3',[Number(body.team)||0,ev.id,u.id])).rows[0];
   if(!t)throw bad('Только капитан может открыть набор');
   const d=ev.divisions.find(d=>d.id===t.div_id),roster=await teamRoster(db.query.bind(db),ev.id,t.div_id,t.name);
-  if(!d||roster.filter(r=>['new','paid','refund_requested'].includes(r.status)).length>=Number(d.size))throw bad('Команда уже сформирована');
+  if(!d||roster.filter(r=>['new','paid'].includes(r.status)).length>=Number(d.size))throw bad('Команда уже сформирована');
   await db.query('insert into team_finder_ads(id,event_id,user_id,div_id,who,team_id,name) values($1,$2,$3,$4,$5,$6,$7) on conflict(id) do nothing',['team:'+t.id,ev.id,u.id,t.div_id,'me',t.id,t.name]);return {ok:true};
  }
  if(body.action==='invite'){
@@ -1289,7 +1313,7 @@ route('POST','/api/team-finder/:id',async(req,res,u,body,p)=>{
   if(!ad)throw bad('Объявление уже закрыто');
   const t=(await db.query('select t.id,t.div_id,t.name,t.invite from teams t join registrations r on r.id=t.captain_reg where t.id=$1 and t.event_id=$2 and r.user_id=$3',[Number(body.team)||0,ev.id,u.id])).rows[0];
   if(!t||t.div_id!==ad.div_id)throw bad('Выберите свою команду этой категории');
-  const d=ev.divisions.find(d=>d.id===t.div_id),members=(await teamRoster(db.query.bind(db),ev.id,t.div_id,t.name)).filter(r=>['new','paid','refund_requested'].includes(r.status));
+  const d=ev.divisions.find(d=>d.id===t.div_id),members=(await teamRoster(db.query.bind(db),ev.id,t.div_id,t.name)).filter(r=>['new','paid'].includes(r.status));
   if(!d||members.length>=Number(d.size))throw bad('Команда уже сформирована');
   if(!mail.configured())throw bad('Отправка писем недоступна');
   const recipient=(await db.query('select email from users where id=$1',[ad.user_id])).rows[0];
@@ -1318,7 +1342,7 @@ route('GET', '/api/teams', async (req, res, u, body, p, qs) => {
   const out = [];
   for (const t of teams) {
     const roster = await teamRoster(db.query.bind(db), ev, div, t.name);
-    const main = roster.filter(r => ['new', 'paid', 'refund_requested'].includes(r.status));
+    const main = roster.filter(r => ['new', 'paid'].includes(r.status));
     if (!main.length) continue;
     out.push({ name: t.name, main: main.map(r => ({ n: shortName(r.person), cap: r.id === t.captain_reg, g: sexOf(r) })), reserve: roster.filter(r => r.status === 'reserve').map(r => shortName(r.person)), pending: roster.filter(r => r.status === 'pending').length });
   }
@@ -1328,7 +1352,7 @@ route('GET', '/api/invite/:token', async (req, res, u, body, p) => {
   const t = (await db.query('select * from teams where invite=$1', [str(decodeURIComponent(p.token), 40)])).rows[0];
   if (!t) throw bad('Приглашение устарело — попросите у капитана новую ссылку');
   const roster = await teamRoster(db.query.bind(db), t.event_id, t.div_id, t.name);
-  const main = roster.filter(r => ['new', 'paid', 'refund_requested'].includes(r.status));
+  const main = roster.filter(r => ['new', 'paid'].includes(r.status));
   if (!main.length) throw bad('Команда расформирована');
   return { event: t.event_id, div: t.div_id, name: t.name, main: main.map(r => shortName(r.person)), mainG: main.map(sexOf), reserve: roster.filter(r => r.status === 'reserve').length };
 });
@@ -1340,24 +1364,26 @@ route('POST', '/api/team/act', async (req, res, u, body) => {
   const c = await rawContent(); const ev = (c.EVENTS || []).find(e => e.id === cap.event_id); const div = ev && ev.divisions.find(d => d.id === cap.div_id);
   if (!div) throw bad('Категория не найдена');
   const size = +div.size || 1, act = body.action;
-  let mailTo = null, mailText = null;
+  let mailTo = null, mailText = null, removedPaid = null;
   await db.tx(async q => {
     await q('select pg_advisory_xact_lock(hashtext($1))', [`${cap.event_id}:${cap.div_id}`]);
-    const roster = await teamRoster(q, cap.event_id, cap.div_id, cap.team);
+    const roster = await teamRoster(q, cap.event_id, cap.div_id, cap.team, true);
     const get = id => roster.find(r => r.id === id);
-    const mainCount = () => roster.filter(r => ['new', 'paid', 'refund_requested'].includes(r.status)).length;
-    const toMain = async (r, extraPaid) => {
-      const paid = (r.paid || 0) + (extraPaid || 0); const st = paid >= r.due ? 'paid' : 'new';
-      await q("update registrations set status=$1, team_role='main', paid=$2, updated_by=$3 where id=$4", [st, paid, u.email, r.id]); r.status = st;
+    const captain=(await q('select captain_reg from teams where id=$1 for update',[cap.tid])).rows[0];
+    if(captain?.captain_reg!==cap.id||!['new','paid'].includes(get(cap.id)?.status))throw bad('Это может делать только действующий капитан команды');
+    const mainCount = () => roster.filter(r => ['new','paid'].includes(r.status)).length;
+    const toMain = async (r, extraPaid=0) => {
+      const st = r.waiver || (r.paid || 0) + extraPaid >= r.due ? 'paid' : 'new';
+      await q("update registrations set status=$1, team_role='main', updated_by=$2 where id=$3", [st, u.email, r.id]); r.status = st;
     };
     const drop = async (r, fee, why) => {
-      if (fee === 'transfer') await q("update registrations set status='cancelled', paid=0, team_role=null, note=$1, updated_by=$2 where id=$3", [why, u.email, r.id]);
-      else await q("update registrations set status=$1, team_role=null, note=$2, updated_by=$3 where id=$4", [r.paid > 0 && r.status !== 'reserve' && r.status !== 'pending' ? 'refund_requested' : 'cancelled', why, u.email, r.id]);
+      await q("update registrations set status='cancelled', team_role=null, note=$1, updated_by=$2 where id=$3", [why, u.email, r.id]);
+      if(fee!=='transfer'&&r.paid>0)removedPaid=r;
       r.status = 'cancelled';
     };
     if (act === 'approve' || act === 'reserve') {
       const r = get(str(body.target, 40)); if (!r || r.status !== 'pending') throw bad('Заявка не найдена');
-      if (act === 'approve') { if (mainCount() >= size) throw bad('Основной состав полный — возьмите в запас или сначала замените участника'); if (!mixRoom(div, roster.filter(x => ['new', 'paid', 'refund_requested'].includes(x.status)), sexOf(r))) throw bad(`В основном составе уже все места для ${SEXW[sexOf(r)]} — возьмите в запас`); await toMain(r, 0); }
+      if (act === 'approve') { if (mainCount() >= size) throw bad('Основной состав полный — возьмите в запас или сначала замените участника'); if (!mixRoom(div, roster.filter(x => ['new', 'paid'].includes(x.status)), sexOf(r))) throw bad(`В основном составе уже все места для ${SEXW[sexOf(r)]} — возьмите в запас`); await toMain(r, 0); }
       else await q("update registrations set status='reserve', team_role='reserve', updated_by=$1 where id=$2", [u.email, r.id]);
       mailTo = r.id; mailText = act === 'approve' ? `Капитан принял вас в основной состав команды «${cap.team}». Оплатите взнос — организатор подтвердит участие.` : `Капитан взял вас в запас команды «${cap.team}». Взнос платить не нужно, пока вы не выйдете в основной состав.`;
     } else if (act === 'reject') {
@@ -1367,12 +1393,13 @@ route('POST', '/api/team/act', async (req, res, u, body) => {
     } else if (act === 'promote') {
       const r = get(str(body.target, 40)); if (!r || r.status !== 'reserve') throw bad('Запасной не найден');
       const out = body.replace ? get(str(body.replace, 40)) : null;
-      const mainNow = roster.filter(x => ['new', 'paid', 'refund_requested'].includes(x.status));
+      const mainNow = roster.filter(x => ['new', 'paid'].includes(x.status));
       if (!mixRoom(div, mainNow, sexOf(r), out && out.id)) throw bad(`По составу категории в основном составе ${div.mix.m} муж. и ${div.mix.f} жен. — ${sexOf(r) === 'f' ? 'женщину' : 'мужчину'} можно поставить только вместо ${sexOf(r) === 'f' ? 'женщины' : 'мужчины'}`);
       if (body.replace) {
-        if (!out || !['new', 'paid', 'refund_requested'].includes(out.status)) throw bad('Участник для замены не найден');
+        if (!out || !['new', 'paid'].includes(out.status)) throw bad('Участник для замены не найден');
         if (out.id === cap.id) throw bad('Капитана заменить нельзя — напишите организатору');
         const fee = body.fee === 'transfer' ? 'transfer' : 'refund', amount = fee === 'transfer' ? (out.paid || 0) : 0;
+        if (amount) await finance.transfer(q, await finance.lockRegistration(q,out.id), await finance.lockRegistration(q,r.id), u);
         await drop(out, fee, fee === 'transfer' ? `Заменён в команде: взнос ${amount} ₽ передан ${shortName(r.person)}` : 'Заменён в команде');
         await toMain(r, amount);
       } else { if (mainCount() >= size) throw bad('Основной состав полный — выберите, кого заменить'); await toMain(r, 0); }
@@ -1381,9 +1408,9 @@ route('POST', '/api/team/act', async (req, res, u, body) => {
       const r = get(str(body.target, 40)); if (!r) throw bad('Участник не найден');
       if (r.id === cap.id) throw bad('Капитана убрать нельзя — напишите организатору');
       await drop(r, 'refund', 'Капитан убрал из команды');
-      mailTo = r.id; mailText = `Капитан убрал вас из команды «${cap.team}».${r.paid > 0 ? ' Взнос вернётся по правилам старта — организатор свяжется с вами.' : ''}`;
+      mailTo = r.id; mailText = `Капитан убрал вас из команды «${cap.team}».${r.paid > 0 ? ' Вопрос возврата рассмотрит организатор.' : ''}`;
     } else if (act === 'captain') {
-      const r = get(str(body.target, 40)); if (!r || !['new', 'paid', 'refund_requested'].includes(r.status)) throw bad('Капитаном может стать только участник основного состава');
+      const r = get(str(body.target, 40)); if (!r || !['new', 'paid'].includes(r.status)) throw bad('Капитаном может стать только участник основного состава');
       if (r.id === cap.id) throw bad('Вы уже капитан');
       await q('update teams set captain_reg=$1 where id=$2', [r.id, cap.tid]);
       mailTo = r.id; mailText = `Вы стали капитаном команды «${cap.team}». Принимать заявки, менять состав и отправлять ссылку-приглашение теперь можно в «Моих стартах», в карточке старта.`;
@@ -1392,26 +1419,32 @@ route('POST', '/api/team/act', async (req, res, u, body) => {
     } else throw bad('Неизвестное действие');
   });
   dirty();
+  if(removedPaid)await notifyRefundReview(removedPaid);
   if (mailTo) mailMember(mailTo, `команда «${cap.team}»`, [mailText, '', `${ev.name} · ${div.name}`, `${SITE_URL()}/#orders`]);
   return { teams: await myTeams(u.id), orders: await myOrders(u.id) };
 });
 
 route('POST', '/api/refund', async (req, res, u, body) => {
   need(u);
-  const owned = (await db.query('select event_id from registrations where id=$1 and user_id=$2', [str(body.id,40),u.id])).rows[0];
+  if(body.confirmed!==true)throw bad('Подтвердите отмену регистрации');
+  const owned = (await db.query(`select id,event_id,status from registrations where id=$2 and ${ownRegistrations} for update`, [u.id,str(body.id,40)])).rows[0];
   if (!owned) throw bad('Заявка не найдена');
   const event = ((await rawContent()).EVENTS||[]).find(e=>e.id===owned.event_id);
   if (!event || event.status==='ended') throw bad('Старт завершён. Заявку можно убрать из своего списка, результаты сохранятся');
-  { const w = await db.query(`update registrations set status='cancelled', team_role=null, note='Сам отозвал заявку в команду' where id=$1 and user_id=$2 and status in ('pending','reserve') returning *`, [str(body.id, 40), u.id]);
-    if (w.rows.length) { dirty(); return { order: orderOut(w.rows[0]) }; } }
-  const r = await db.query(`update registrations set status=case when paid>0 then 'refund_requested' else 'cancelled' end, team_role=case when paid>0 then team_role else null end where id=$1 and user_id=$2 and status in ('new','paid') returning *`, [str(body.id, 40), u.id]);
-  if (!r.rows.length) throw bad('Заказ не найден');
-  await fixCaptain(r.rows[0].event_id, r.rows[0].div_id, r.rows[0].team);
+  if(owned.status==='cancelled')return {order:(await myOrders(u.id)).find(o=>o.id===owned.id)};
+  if(!['new','paid','pending','reserve'].includes(owned.status))throw bad('Эта регистрация уже закрыта');
+  const r = (await db.query("update registrations set status='cancelled',team_role=null where id=$1 returning *",[owned.id])).rows[0];
+  await fixCaptain(r.event_id,r.div_id,r.team);
   dirty();
-  if (r.rows[0].status==='refund_requested') { const o = r.rows[0]; notify(`↩️ <b>Запрос на возврат</b>\n${tg.esc(await evName(o.event_id))} · ${tg.esc(await divName(o.event_id, o.div_id))}\nОплачено ${rub(o.paid)} · ${o.id}\n${SITE_URL()}/#admin`,
-    { title: 'запрос на возврат взноса', lines: [`Старт: ${await evName(o.event_id)} · ${await divName(o.event_id, o.div_id)}`, `Участник: ${`${o.person.last || ''} ${o.person.first || ''}`.trim()}`, `Телефон: ${o.person.phone || ''}`, `Заказ: ${o.id}`, `Оплачено: ${rub(o.paid)}`] }); }
-  return { order: orderOut(r.rows[0]) };
+  if(r.paid>0)await notifyRefundReview(r);
+  return {order:(await myOrders(u.id)).find(o=>o.id===owned.id)};
 });
+
+async function notifyRefundReview(reg) {
+  const event=await evName(reg.event_id), category=await divName(reg.event_id,reg.div_id);
+  notify(`↩️ <b>Отменена оплаченная заявка</b>\n${tg.esc(event)} · ${tg.esc(category)}\nК рассмотрению: ${rub(reg.paid)} · ${reg.id}\n${SITE_URL()}/#admin`,
+    {title:'отменена оплаченная заявка',lines:[`Старт: ${event} · ${category}`,`Участник: ${displayName(reg)}`,`Заявка: ${reg.id}`,`К рассмотрению: ${rub(reg.paid)}`]});
+}
 
 route('POST', '/api/publish', async (req, res, u, body) => {
   need(u);
@@ -1472,7 +1505,7 @@ route('GET', '/api/admin/state', async (req, res, u) => {
   const used = await promoUsed();
   const staff = (await db.query('select email, name, role from staff order by created_at')).rows;
   const leads = (await db.query('select * from leads order by created_at desc')).rows;
-  const regs = (await db.query('select r.*, u.email, (t.id is not null) is_cap from registrations r left join users u on u.id=r.user_id left join teams t on t.captain_reg=r.id order by r.created_at')).rows;
+  const regs = (await db.query('select r.*, u.email, (t.id is not null) is_cap from registrations r left join users u on u.id=r.user_id left join teams t on t.captain_reg=r.id where r.archived_at is null order by r.created_at')).rows;
   return {
     role: u.role, HEAD_EVENTS:headEvents,
     PROMOS: promos.map(p => ({ ...p, used: used[p.code] || 0 })),
@@ -1663,6 +1696,10 @@ route('PUT', '/api/admin/content', async (req, res, u, body) => {
   const PROMOS = body.PROMOS.map(p => ({ code: str(p.code, 40).toUpperCase(), kind: p.kind === 'rub' ? 'rub' : 'pct', value: Math.max(0, +p.value || 0), event: str(p.event, 40) || 'all',
     limit: Math.max(0, parseInt(p.limit, 10) || 0), until: /^\d{4}-\d{2}-\d{2}$/.test(p.until || '') ? p.until : '', note: str(p.note, 120) })).filter(p => p.code);
   const EVENTS = body.EVENTS.map(e => ({ ...e, divisions: (e.divisions || []).map(d => ({ ...d, taken: 0 })) }));
+  const removed=(await db.query(`select distinct f.event_id from financial_operations f
+    where not exists(select 1 from jsonb_array_elements($1::jsonb) ev where ev->>'id'=f.event_id)
+    and exists(select 1 from content c cross join lateral jsonb_array_elements(c.data->'EVENTS') ev where c.id=1 and ev->>'id'=f.event_id)`,[JSON.stringify(EVENTS)])).rows;
+  if(removed.length)throw bad('Старт с финансовой историей можно завершить или скрыть, его нельзя удалить');
   await db.query("update content set data=jsonb_set($1::jsonb,'{SITE,clubSections}',coalesce(data#>'{SITE,clubSections}','{}'::jsonb),true), updated_at=now(), updated_by=$2 where id=1", [{ EVENTS, SITE: body.SITE, PROMOS }, u.email]);
   dirty();
   return { ok: true };
@@ -1760,9 +1797,51 @@ route('POST', '/api/admin/regs/paid', async (req, res, u, body) => {
   need(u, 'owner', 'admin');
   const ids = (Array.isArray(body.ids) ? body.ids : []).map(x => str(x, 40)).filter(Boolean).slice(0, 1000);
   if (!ids.length) throw bad('Не выбраны заявки');
-  const r = await db.query(`update registrations set status='paid', paid=due where status='new' and id in (select jsonb_array_elements_text($1::jsonb)) returning *`, [JSON.stringify(ids)]);
+  const orders=[];
+  for(const id of [...new Set(ids)].sort()){
+    const reg=await finance.lockRegistration(db.query.bind(db),id);
+    if(reg?.status!=='new'||reg.waiver||reg.finance_check)continue;
+    const due=reg.due-reg.paid;
+    const row=due>0?await finance.receive(db.query.bind(db),reg,due,u,{method:reg.event_id===raceHeats.EVENT_ID?'cash':null}):
+      (await db.query("update registrations set status='paid' where id=$1 returning *",[id])).rows[0];
+    orders.push(orderOut(row));
+  }
   dirty();
-  return { orders: r.rows.map(orderOut) };
+  return {orders};
+});
+
+async function financeEvent(u,id) {
+  // The current staff model grants organizers access to all events; event-assigned crew are judges.
+  need(u,'owner','admin');
+  const event=((await rawContent()).EVENTS||[]).find(e=>e.id===id);
+  if(!event)throw new HttpError(404,'Старт не найден');
+  return event;
+}
+
+route('GET','/api/admin/finance/:event',async(req,res,u,body,{event})=>{
+  const ev=await financeEvent(u,event);
+  return db.tx(async q=>{
+    await q('set transaction isolation level repeatable read read only');
+    const regs=(await q('select * from registrations where event_id=$1 order by created_at,id',[ev.id])).rows;
+    const operations=(await q('select * from financial_operations where event_id=$1 order by created_at desc,id desc',[ev.id])).rows;
+    return finance.report(regs,operations.map(({request_hash,...op})=>op));
+  });
+});
+
+route('POST','/api/admin/finance/:event/:reg',async(req,res,u,body,{event,reg})=>{
+  const ev=await financeEvent(u,event),q=db.query.bind(db);
+  let r=await finance.lockRegistration(q,decodeURIComponent(reg));
+  if(!r||r.event_id!==ev.id)throw new HttpError(404,'Заявка не найдена в этом старте');
+  if(body.cancel===true){
+    if(!['defer','no_refund','full','partial'].includes(body.action))throw bad('Выберите решение о возврате');
+    if(!['cancelled','refunded','blocked'].includes(r.status)){
+      r=(await q("update registrations set status='cancelled',team_role=null,updated_by=$2 where id=$1 returning *",[r.id,u.email])).rows[0];
+      await fixCaptain(r.event_id,r.div_id,r.team);
+    }
+  }
+  const order=await finance.applyDecision(q,r,body,u);
+  dirty();
+  return {order:orderOut(order)};
 });
 /* organizer: an athlete without an account (registered at the desk); can be linked to an account later */
 route('POST', '/api/admin/regs/offline', async (req, res, u, body) => {
@@ -1796,7 +1875,7 @@ route('POST', '/api/admin/regs/offline', async (req, res, u, body) => {
       team = (await q('select name from teams where event_id=$1 and div_id=$2 and name=$3', [ev.id, div.id, name])).rows[0]?.name;
       if (!team) throw bad('Команда не найдена в этой категории');
       const roster = await teamRoster(q, ev.id, div.id, team);
-      const main = roster.filter(r => ['new','paid','refund_requested'].includes(r.status));
+      const main = roster.filter(r => ['new','paid'].includes(r.status));
       if (!main.length) throw bad('У команды нет действующего состава');
       if (roster.some(r => r.person.dob === snap.dob && normName(r.person.last) === normName(snap.last)
         && normName(r.person.first).split(' ')[0] === normName(snap.first).split(' ')[0])) throw bad('Атлет уже записан в эту команду');
@@ -1806,13 +1885,14 @@ route('POST', '/api/admin/regs/offline', async (req, res, u, body) => {
       const n = (await q(`select count(*)::int n from registrations where event_id=$1 and div_id=$2 and status in ${ACTIVE}`, [ev.id, div.id])).rows[0].n;
       if (div.limit && n >= div.limit && !body.overLimit) throw bad('Места в категории закончились');
     }
-    const price = +div.price || 0, paid = body.paid ? price : 0;
+    const price = +div.price || 0;
     const id = `RC-${today().slice(5, 7)}${today().slice(8)}-${rnd(5)}`;
     await q(`insert into registrations(id, pub, user_id, event_id, div_id, who, person, size, price, due, paid, status, publish, photo, note, updated_by, team, team_role)
       values ($1,$2,null,$3,$4,'offline',$5,$6,$7,$7,$8,$9,$10,false,$11,$12,$13,$14)`,
-      [id, rnd(10), ev.id, div.id, snap, size, price, paid, (body.paid || price === 0) ? 'paid' : 'new', !!body.publish, str(body.note, 500), 'offline:' + u.email, team, team ? 'main' : null]);
+      [id, rnd(10), ev.id, div.id, snap, size, price, 0, price === 0 ? 'paid' : 'new', !!body.publish, str(body.note, 500), 'offline:' + u.email, team, team ? 'main' : null]);
     if (createdTeam) await q('update teams set captain_reg=$1 where id=$2', [id, createdTeam.id]);
-    return (await q('select * from registrations where id=$1', [id])).rows[0];
+    const reg=await finance.lockRegistration(q,id);
+    return body.paid&&price>0?finance.receive(q,reg,price,u,{method:ev.id===raceHeats.EVENT_ID?'cash':null}):reg;
   });
   await logConsent(req, 'offline:' + out.id, 'pd', out.id);
   if (body.publish) await logConsent(req, 'offline:' + out.id, 'publish', out.id);
@@ -1865,13 +1945,15 @@ route('POST', '/api/admin/regs/link', async (req, res, u, body) => {
 route('PATCH', '/api/admin/regs/:id', async (req, res, u, body, p) => {
   need(u, 'owner', 'admin');
   const id = decodeURIComponent(p.id);
-  const cur = (await db.query('select * from registrations where id=$1', [id])).rows[0];
+  const q=db.query.bind(db);
+  const cur = await finance.lockRegistration(q,id);
   if (!cur) throw bad('Регистрация не найдена');
   let st = cur.status, paid = cur.paid, note = cur.note;
   if (body.status !== undefined) {
-    if (!['new', 'paid', 'refund_requested', 'refunded', 'cancelled', 'blocked', 'pending', 'reserve'].includes(body.status)) throw bad('Неверный статус');
+    if (!['new', 'paid', 'cancelled', 'blocked', 'pending', 'reserve',cur.status].includes(body.status)) throw bad('Для возврата откройте вкладку «Финансы»');
     st = body.status;
-    if (st === 'paid' && cur.status !== 'paid' && (body.paid === undefined || Number(body.paid) === Number(cur.paid))) paid = cur.due;
+    if(['cancelled','blocked'].includes(st)&&['new','paid'].includes(cur.status)&&cur.paid>0)throw bad('Отмените оплаченную заявку через вкладку «Финансы»');
+    if (st === 'paid' && ['new','paid'].includes(cur.status) && cur.status !== 'paid' && !cur.waiver && (body.paid === undefined || Number(body.paid) === Number(cur.paid))) paid = Math.max(cur.paid,cur.due);
   }
   if (body.paid !== undefined && !(st === 'paid' && cur.status !== 'paid' && Number(body.paid) === Number(cur.paid))) {
     const v = Math.round(Number(body.paid));
@@ -1883,10 +1965,11 @@ route('PATCH', '/api/admin/regs/:id', async (req, res, u, body, p) => {
   let waiver = cur.waiver;
   if (body.waiver !== undefined) {
     waiver = str(body.waiver, 80) || null;
-    if (waiver) { st = 'paid'; paid = 0; }
-    else if (cur.waiver && body.status === undefined) st = 'new';
-  } else if (body.status !== undefined && body.status !== 'paid') waiver = null;
-  else if (body.status === 'paid' && body.paid !== undefined && Number(body.paid) > 0) waiver = null;
+    if (waiver!==cur.waiver&&!['new','paid'].includes(cur.status))throw bad('Бесплатный допуск меняется только у действующей заявки');
+    if (waiver) st = 'paid';
+  }
+  if(paid<cur.paid)throw bad('Для уменьшения остатка используйте «Финансы»');
+  if(['new','paid'].includes(st))st=waiver||paid>=cur.due?'paid':'new';
   let div = cur.div_id, warn = '';
   if (body.div !== undefined && body.div !== cur.div_id) {
     const ev = ((await rawContent()).EVENTS || []).find(e => e.id === cur.event_id);
@@ -1909,12 +1992,21 @@ route('PATCH', '/api/admin/regs/:id', async (req, res, u, body, p) => {
     const d = ev && ev.divisions.find(x => x.id === div);
     if (ev && d) {
       if ((d.g === 'M' || d.g === 'F') && person.gender !== d.g) throw bad(d.g === 'M' ? 'Категория только для мужчин' : 'Категория только для женщин');
-      if (['new', 'paid', 'refund_requested'].includes(st) && await samePersonReg(db.query.bind(db), ev, d, person, x => x.id === id)) throw bad(SAME_MSG(person));
+      if (['new', 'paid'].includes(st) && await samePersonReg(db.query.bind(db), ev, d, person, x => x.id === id)) throw bad(SAME_MSG(person));
     }
     if (body.size !== undefined) { size = [...ADULT_SIZES, ...KID_SIZES].includes(body.size) ? body.size : null; person.size = size || ''; }
     if (body.publish !== undefined) publish = !!body.publish;
   }
-  const r = await db.query('update registrations set status=$1, paid=$2, note=$3, div_id=$4, updated_by=$5, waiver=$6, person=$8, size=$9, publish=$10 where id=$7 returning *', [st, paid, note, div, u.email, waiver, id, person, size, publish]);
+  if(paid>cur.paid){
+    if(cur.finance_check||!['new','paid'].includes(st)||waiver)throw bad('Откройте «Финансы» для проверки оплаты');
+    await finance.receive(q,cur,paid-cur.paid,u,{method:cur.event_id===raceHeats.EVENT_ID?'cash':null});
+  }
+  if(waiver!==cur.waiver){
+    await finance.append(q,cur,'waiver',waiver?Math.max(0,cur.due-paid):0,0,u,{comment:waiver||'Бесплатный допуск отозван'});
+  }
+  const r = await q(`update registrations set status=$1, paid=$2, note=$3, div_id=$4, updated_by=$5, waiver=$6, person=$8, size=$9,publish=$10,
+    team_role=case when $1 in ('cancelled','blocked','refunded') then null when team is not null and $1 in ('new','paid') then 'main' else team_role end where id=$7 returning *`,
+    [st,paid,note,div,u.email,waiver,id,person,size,publish]);
   if (publish && !cur.publish) await logConsent(req, 'offline:' + id, 'publish', id);
   await fixCaptain(cur.event_id, cur.div_id, cur.team);
   dirty();
@@ -2168,16 +2260,18 @@ route('POST', '/api/admin/team/captain', async (req, res, u, body) => {
   need(u, 'owner', 'admin');
   const r = (await db.query('select * from registrations where id=$1', [str(body.reg, 40)])).rows[0];
   if (!r || !r.team) throw bad('Это не командная заявка');
-  if (!['new', 'paid', 'refund_requested'].includes(r.status)) throw bad('Капитаном может стать только участник основного состава');
+  if (!['new', 'paid'].includes(r.status)) throw bad('Капитаном может стать только участник основного состава');
   await db.query('update teams set captain_reg=$1 where event_id=$2 and div_id=$3 and name=$4', [r.id, r.event_id, r.div_id, r.team]);
   mailMember(r.id, `вы капитан команды «${r.team}»`, [`Организатор назначил вас капитаном команды «${r.team}».`, 'Принимать заявки, менять состав и отправлять ссылку-приглашение можно в «Моих стартах», в карточке старта.', '', `${SITE_URL()}/#orders`]);
   return { ok: true };
 });
 route('DELETE', '/api/admin/regs/:id', async (req, res, u, body, p) => {
   need(u, 'owner', 'admin');
-  const r = await db.query('delete from registrations where id=$1 returning id, event_id, div_id, team', [decodeURIComponent(p.id)]);
-  if (!r.rows.length) throw bad('Регистрация не найдена');
-  await fixCaptain(r.rows[0].event_id, r.rows[0].div_id, r.rows[0].team);
+  const id=decodeURIComponent(p.id),reg=await finance.lockRegistration(db.query.bind(db),id);
+  if(!reg)throw bad('Регистрация не найдена');
+  if((await db.query('select 1 from financial_operations where reg_id=$1 limit 1',[id])).rows.length)throw new HttpError(409,'Финансовая история сохраняется. Откройте карточку заявки во вкладке «Финансы»');
+  if(!['cancelled','blocked','refunded'].includes(reg.status))throw bad('Сначала отмените заявку');
+  await db.query('update registrations set archived_at=coalesce(archived_at,now()) where id=$1',[id]);
   dirty();
   return { ok: true };
 });
@@ -2206,7 +2300,7 @@ route('GET','/api/admin/judging',async(req,res,u)=>{
   const ready=(await db.query("select to_regclass('public.score_judges') ready")).rows[0].ready;if(!ready)return {ready:false};
   const judges=(await db.query("select id,name from crew where event_id=$1 and role in ('judge','head_judge') and status='confirmed' order by name",[event])).rows.map(j=>({id:'crew:'+j.id,name:j.name}));
   const assignments=(await db.query('select j.* from score_judges j join registrations r on r.id=j.reg_id where r.event_id=$1',[event])).rows;
-  const scores=(await db.query("select s.reg_id,s.workout_id,s.value,r.div_id,r.person,r.team,j.judge_id,j.judge_name from scores s join registrations r on r.id=s.reg_id join score_judges j on j.reg_id=s.reg_id and j.workout_id=s.workout_id where r.event_id=$1 and s.state='accepted' and r.status in ('paid','refund_requested')",[event])).rows;
+  const scores=(await db.query("select s.reg_id,s.workout_id,s.value,r.div_id,r.person,r.team,j.judge_id,j.judge_name from scores s join registrations r on r.id=s.reg_id join score_judges j on j.reg_id=s.reg_id and j.workout_id=s.workout_id where r.event_id=$1 and s.state='accepted'",[event])).rows;
   const rows=scores.map(s=>{const w=(ev.workouts||[]).find(w=>w.id===s.workout_id);if(!w)return null;return {...s,athlete:s.team||[s.person.last,s.person.first].filter(Boolean).join(' '),workout:w.name,category:(ev.divisions||[]).find(d=>d.id===s.div_id)?.name||s.div_id,...require('./lib/judging').duration(w,s.value)};}).filter(Boolean).map(({person,...r})=>r);
   return {ready:true,judges,assignments,rows,summary:require('./lib/judging').summarize(rows)};
 });
@@ -2226,7 +2320,7 @@ route('GET','/api/admin/crew-statistics',async(req,res,u)=>{
   const events=((await rawContent()).EVENTS||[]);
   const rates=Object.fromEntries((await db.query('select * from crew_rates')).rows.map(r=>[r.event_id,r]));
   const ready=(await db.query("select to_regclass('public.score_judges') ready")).rows[0].ready;
-  const scores=ready?(await db.query("select s.workout_id,s.value,r.event_id,j.judge_id,j.judge_name from scores s join registrations r on r.id=s.reg_id join score_judges j on j.reg_id=s.reg_id and j.workout_id=s.workout_id where s.state='accepted' and r.status in ('paid','refund_requested')")).rows:[];
+  const scores=ready?(await db.query("select s.workout_id,s.value,r.event_id,j.judge_id,j.judge_name from scores s join registrations r on r.id=s.reg_id join score_judges j on j.reg_id=s.reg_id and j.workout_id=s.workout_id where s.state='accepted'")).rows:[];
   return {rows:require('./lib/crew-statistics').crewStatistics(crew,scores,events,rates)};
 });
 route('GET','/api/admin/audit',async(req,res,u)=>{
@@ -2620,9 +2714,9 @@ const server = http.createServer(async (req, res) => {
     if (!path.extname(pathname)) { await serveIndex(req, res, 404); return; }
     res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('Не найдено');
   } catch (e) {
-    if (!(e instanceof HttpError)) console.error(req.method, pathname, e.stack || e.message);
+    if (!(e instanceof HttpError) && !(e instanceof finance.FinanceError)) console.error(req.method, pathname, e.stack || e.message);
     if (res.headersSent) { try { res.end(); } catch (_) {} return; }
-    send(res, e.status || 500, { error: e instanceof HttpError ? e.message : 'Ошибка сервера. Попробуйте ещё раз' });
+    send(res, e.status || 500, { error: e instanceof HttpError || e instanceof finance.FinanceError ? e.message : 'Ошибка сервера. Попробуйте ещё раз' });
   }
 });
 
