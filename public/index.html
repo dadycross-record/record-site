@@ -759,6 +759,8 @@ h2.ch{font-family:var(--f-display);font-weight:800;font-size:clamp(24px,7vw,40px
 @media(max-width:767px){.heat-tools{display:grid;grid-template-columns:1fr 1fr}.heat-tools .inp{width:100%;min-width:0;height:44px;font-size:16px}.heat-tools input{grid-column:1/-1}.heat-scroll{overflow:visible;max-height:none;border:0}.heat-table,.heat-table tbody{display:block}.heat-table thead{display:none}.heat-table tbody tr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px 8px;padding:10px 0;border-bottom:1px solid var(--line)}.heat-table td{display:block;padding:0;border:0;min-width:0}.heat-table .heat-name{grid-column:1/-1;grid-row:1;font-size:14px}.heat-table .heat-cat{grid-column:1/-1;color:var(--muted);font-size:12px}.heat-table .heat-id{grid-column:1/-1;color:var(--muted);font-size:11px}.heat-table .heat-time,.heat-table .heat-wave,.heat-table .heat-lane{align-self:end}.heat-table td[data-label]:not(.heat-id):before{content:attr(data-label);display:block;color:var(--muted);font-size:11px;margin-bottom:4px}.heat-table .heat-number{width:100%;height:44px;font-size:16px}.heat-table .heat-save{grid-column:1/-1;text-align:right}.heat-table .heat-save .btn{min-height:44px}.heat-table tbody tr:nth-child(even){background:none}}
 
 .finder-links{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}.finder-telegram{color:#70c9ed!important;text-decoration:none;display:inline-flex;align-items:center;justify-content:center}.finder-home{display:flex;align-items:center;gap:12px}.finder-home>.next{flex:1;min-width:0}.finder-home>.finder-links{flex:0 0 auto;flex-direction:column}.finder-highlight{border-color:var(--accent)}.finder-list{display:grid;gap:8px}.finder-item{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px;border:1px solid var(--line);border-radius:10px;flex-wrap:wrap}.finder-item>*{min-width:0;overflow-wrap:anywhere}@media(max-width:767px){.finder-home{display:block}.finder-links>*{flex:1;white-space:normal}.finder-item{gap:8px}.finder-item .btn{min-height:44px}}
+.heat-table tr[data-heat-break] td{grid-column:1/-1;background:var(--surface-2);padding:8px 10px}
+[data-heat-rest]{width:75px;flex:0 0 75px;font-size:16px}
 .race-participant-groups{display:grid;gap:12px;min-width:0}
 .race-participant-group{min-width:0;border:1px solid #F7B100;border-radius:14px;background:var(--surface);padding:0 12px;overflow-wrap:anywhere}
 .race-participant-group h3{margin:0 -12px;padding:12px;color:#F7B100;background:#292212;border-radius:13px 13px 0 0;font-size:15px;line-height:1.35}
@@ -1423,22 +1425,46 @@ function raceLoad(eventId, force=false, background){
 const raceSeconds=t=>t==null?"—":(Math.floor(t/60)+":"+String(Math.floor(t%60)).padStart(2,"0")+
   (Math.round(t*100)%100 ? ","+String(Math.round(t*100)%100).padStart(2,"0"):""));
 
-function raceHeatsLoad(eventId,force){
+function renderHeatUpdate(){
+ const y=window.scrollY,x=window.scrollX;
+ const tables=[...document.querySelectorAll("[data-heat-scroll]")].map(el=>[el.dataset.heatScroll,el.scrollTop,el.scrollLeft]);
+ const panels=[...document.querySelectorAll("details[data-heat-panel][open]")].map(el=>el.dataset.heatPanel);
+ const selectedMove=document.activeElement?.dataset.raceMove;
+ render();
+ for(const panel of document.querySelectorAll("details[data-heat-panel]"))panel.open=panels.includes(panel.dataset.heatPanel);
+ for(const [id,top,left] of tables){
+  const el=document.querySelector('[data-heat-scroll="'+id+'"]');
+  if(el)el.scrollTo(left,top);
+ }
+ if(selectedMove){
+  const button=[...document.querySelectorAll("[data-race-move]")].find(el=>el.dataset.raceMove===selectedMove);
+  if(button?.getClientRects().length)button.focus({preventScroll:true});
+ }
+ window.scrollTo(x,y);
+}
+async function raceHeatsLoad(eventId,force){
  const R=raceView();
  if(R.heatLoading)return;
  if(!force&&R.heatData&&R.heatData.eventId===eventId)return;
  R.heatLoading=true;R.heatError="";
- api("GET","/api/race/heats/"+encodeURIComponent(eventId)).then(data=>{
-  R.heatLoading=false;R.heatData=data;
-  if((S.route==="leaderboard"&&S.lb.ev===eventId)||S.route==="orders")render();
- }).catch(err=>{R.heatLoading=false;R.heatError=err.message||"Не удалось загрузить заходы";if(S.route==="leaderboard"||S.route==="orders")render();});
+ try{
+  R.heatData=await api("GET","/api/race/heats/"+encodeURIComponent(eventId));
+  R.heatLoading=false;
+  if(S.route==="leaderboard"&&S.lb.ev===eventId&&R.mode==="heats")renderHeatUpdate();
+  else if(S.route==="orders")render();
+  return true;
+ }catch(err){
+  R.heatLoading=false;R.heatError=err.message||"Не удалось загрузить заходы";
+  if(R.heatData)toast(R.heatError);
+  else if(S.route==="leaderboard"||S.route==="orders")render();
+  return false;
+ }
 }
 async function raceHeatsAction(ev,payload){
- const state=raceView();if(state.heatSaving)return;state.heatSaving=true;
+ const state=raceView();if(state.heatSaving||state.heatLoading)return;state.heatSaving=true;
  try{
   await api("POST","/api/admin/race/heats/"+encodeURIComponent(ev),payload);
-  const R=raceView();R.heatData=null;raceHeatsLoad(ev,true);
-  toast("Настройки заходов сохранены");
+  if(await raceHeatsLoad(ev,true))toast("Настройки заходов сохранены");
  }catch(err){toast(err.message||"Не удалось сохранить изменения");}finally{state.heatSaving=false;}
 }
 function filterHeatTable(di){
@@ -1452,6 +1478,7 @@ function filterHeatTable(di){
   const ok=(!cat||row.dataset.category===cat)&&(!wave||row.dataset.wave===wave)&&q.split(/\s+/).every(t=>row.dataset.search.replace(/ё/g,"е").includes(t));
   row.hidden=!ok;if(ok){count++;waves.add(row.dataset.wave);}
  }
+ for(const row of table.querySelectorAll("[data-heat-break]"))row.hidden=!!(cat||wave||q);
  const counter=document.getElementById("heatCount"+di);if(counter)counter.textContent=count+" записей · "+waves.size+" заходов";
 }
 document.addEventListener("input",e=>{if(e.target.dataset.heatQuery!==undefined)filterHeatTable(e.target.dataset.heatQuery)});
@@ -1477,6 +1504,19 @@ function heatPaymentIsApplied(){
  toast("Сначала нажмите «Сформировать заходы»");
  return false;
 }
+function heatTimingPanel(H,divs,day,di,published){
+ const rules=H.rules[day];
+ const field=(key,label,min,max)=>'<label class="f">'+label+'<input class="inp" type="number" step="1" inputmode="numeric" min="'+min+'" max="'+max+'" id="heatTiming'+key+di+'" value="'+rules[key]+'"></label>';
+ return '<details class="panel" data-heat-panel="timing-'+di+'"><summary><b>Настройки заходов</b></summary><div class="stack" style="margin-top:8px">'+
+  '<div class="grid2">'+field("interval","Интервал между стартами, мин",1,120)+field("individual","Личный заход, атлетов",1,99)+field("team","Командный заход, команд",1,99)+'</div>'+
+  '<b>Пауза после категории</b><div class="muted small">Пауза добавляется к обычному интервалу. Оставьте 0, если отдых не нужен.</div>'+
+  (H.divisionsByDay[day]||[]).map(id=>{
+   const name=raceDivTitle(divs.get(id));
+   return '<label class="arow"><span class="sp">'+esc(name)+'</span><input class="inp heat-number" type="number" step="1" inputmode="numeric" min="0" max="180" data-heat-rest="'+di+'" data-division="'+esc(id)+'" aria-label="Пауза после '+esc(name)+', мин" value="'+(rules.rests[id]||0)+'"><span class="small">мин</span></label>';
+  }).join("")+
+  (published?'<div class="muted small">Для опубликованного дня новые настройки вступят в силу при полном перерасчёте и повторной публикации.</div>':'')+
+  '<div><button class="btn sm" data-heat-timing-save="'+di+'">Сохранить настройки заходов</button></div></div></details>';
+}
 function raceHeatsScreen(ev,head){
  const R=raceView(),owner=canManageRaceHeats(ev.id),H=R.heatData&&R.heatData.eventId===ev.id?R.heatData:null;
  if(S.p.manageHeats&&!owner)head+='<div class="card stack" style="margin-top:12px"><div class="muted small">'+
@@ -1486,7 +1526,7 @@ function raceHeatsScreen(ev,head){
   after:()=>{if(!R.heatLoading&&!R.heatError)raceHeatsLoad(ev.id);}};
  const divs=new Map(ev.divisions.map(d=>[d.id,d]));
  const days=[...new Set([ev.date,ev.dateEnd||ev.date])];
- const header='<div class="row wrap" style="margin:12px 0"><b class="sp">Заходы: 6 личников / 3 двойки / 3 эстафетные команды · шаг 10 минут</b><button class="btn sm ghost" data-race-heats-refresh="'+esc(ev.id)+'">Обновить</button></div>';
+ const header='<div class="row wrap" style="margin:12px 0"><b class="sp">Расписание заходов</b><button class="btn sm ghost" data-race-heats-refresh="'+esc(ev.id)+'">Обновить</button></div>';
  let controls='';
  if(owner){
   const payment=H.payment||allHeatPayments;
@@ -1496,7 +1536,7 @@ function raceHeatsScreen(ev,head){
     '<label class="check"><input type="checkbox" data-race-payment="'+key+'" '+(payment[key]?'checked':'')+'><span>'+title+'</span></label>').join("")+'</div>'+
    '<div class="muted small">Команда считается оплаченной, когда оплатили все её участники.</div>'+
    '<div class="row wrap" style="gap:8px"><button class="btn sm" data-race-form-heats="'+esc(ev.id)+'">Сформировать заходы</button><span class="muted small" role="status">Выбрано для черновика · '+heatPaymentLabel(payment)+'</span></div></div>'+
-   '<details class="card" style="margin-bottom:14px"><summary style="cursor:pointer;font-weight:750">Порядок автоматической расстановки</summary><div class="muted small" style="margin:10px 0">Порядок применяется к свободным местам при расчёте. Для перестановки уже сформированных заходов выберите категорию нужного дня.</div>'+
+   '<details class="card" data-heat-panel="order" style="margin-bottom:14px"><summary style="cursor:pointer;font-weight:750">Порядок автоматической расстановки</summary><div class="muted small" style="margin:10px 0">Порядок применяется к свободным местам при расчёте. Для перестановки уже сформированных заходов выберите категорию нужного дня.</div>'+
    order.map((id,i)=>{
     const d=divs.get(id);if(!d)return "";
     return '<div class="arow"><span class="mono small">'+(i+1)+'</span><span class="sp">'+esc(raceDivTitle(d))+'</span>'+
@@ -1508,7 +1548,8 @@ function raceHeatsScreen(ev,head){
  for(let di=0;di<days.length;di++){
   const day=days[di],pub=!!H.published?.[day],rows=H.days?.[day]||[],waves=[...new Set(rows.map(r=>r.wave))].sort((a,b)=>a-b);
   const time=H.start?.[day]||"09:00";
-  const minutes=Number(time.slice(0,2))*60+Number(time.slice(3)),maxWave=Math.floor((1439-minutes)/10)+1;
+  const maxWave=H.maxWave?.[day]||144;
+  const pauses=new Map((H.breaks?.[day]||[]).map(p=>[p.beforeWave,p]));
   body+='<section class="card stack" style="margin-bottom:14px"><div class="row wrap" style="gap:8px"><b class="sp">'+esc(dayLabel(ev,day))+'</b><span class="chip '+(pub?'ok':'neutral')+'">'+(pub?'Опубликовано':'Черновик')+'</span></div>';
   if(owner){
    body+='<div class="row wrap" style="gap:8px"><label class="f" style="max-width:160px">Первый заход<input class="inp" type="time" id="raceFirst'+di+'" value="'+esc(time)+'" '+(pub?'disabled':'')+'></label>'+
@@ -1518,6 +1559,7 @@ function raceHeatsScreen(ev,head){
            '<button class="btn sm ghost" data-race-publish="'+di+'|full">Полный перерасчёт и повторная публикация</button>':
            '<div class="muted tiny">Отметь галочку выше, чтобы опубликовать заходы этого дня.</div>')+
      '<div class="muted tiny">'+(pub?'Опубликованный состав · '+heatPaymentLabel(H.publishedPayment?.[day]||allHeatPayments)+'. Полный перерасчёт применит выбор из блока «Заявки для заходов».':'Этот список видишь только ты. При новых регистрациях черновик пересчитывается автоматически.')+'</div>';
+   if(H.rules?.[day])body+=heatTimingPanel(H,divs,day,di,pub);
   }
   if(owner&&H.vacancies?.[day]?.length)body+='<div class="muted small">Свободные места · '+H.vacancies[day].map(v=>'заход '+v.wave+', дорожка '+v.lane).join(' · ')+'</div>';
   if(!rows.length)body+='<div class="muted small">Пока нет готовых регистраций'+(owner?' для черновика.':' или опубликованных заходов.')+'</div>';
@@ -1525,7 +1567,7 @@ function raceHeatsScreen(ev,head){
    const opts=(items)=>items.map(([v,t])=>'<option value="'+esc(v)+'">'+esc(t)+'</option>').join("");
    const cats=[...new Set(rows.map(x=>x.divId))];
    if(owner){
-    body+='<details class="panel stack"><summary>Перенести категорию</summary><div class="stack" style="margin-top:8px">'+
+    body+='<details class="panel stack" data-heat-panel="move-'+di+'"><summary>Перенести категорию</summary><div class="stack" style="margin-top:8px">'+
      '<label class="f">Категория для переноса<select class="inp" id="raceMoveDivision'+di+'">'+
      opts(cats.map(id=>[id,raceDivTitle(divs.get(id))]))+'</select></label>'+
      '<div class="row wrap"><label class="f">Новый первый заход категории<input class="inp" type="number" min="1" max="'+maxWave+'" inputmode="numeric" id="raceDivisionWave'+di+'"></label>'+
@@ -1533,11 +1575,13 @@ function raceHeatsScreen(ev,head){
      '<div class="muted small">Заходы категории ставятся подряд в пределах дня. Если место занято, следующие заходы сдвигаются.</div></div></details>';
    }
    body+='<div class="heat-tools"><input class="inp" type="search" data-heat-query="'+di+'" placeholder="Фамилия, команда, номер" aria-label="Поиск участника"><select class="inp" data-heat-category="'+di+'" aria-label="Категория">'+opts([["","Все категории"],...cats.map(id=>[id,raceDivTitle(divs.get(id))])])+'</select><select class="inp" data-heat-wave="'+di+'" aria-label="Заход">'+opts([["","Все заходы"],...waves.map(w=>[String(w),"Заход "+w])])+'</select><span class="muted small" id="heatCount'+di+'">'+rows.length+' записей · '+waves.length+' заходов</span><button class="btn sm ghost" data-heat-export="'+di+'">Excel</button></div>';
-   body+='<div class="heat-scroll"><table class="heat-table" id="heatTable'+di+'"><thead><tr><th>№</th><th>Участник / команда</th><th>Категория</th><th>Время</th><th>Заход</th><th>Дорожка</th>'+(owner?'<th></th>':'')+'</tr></thead><tbody>';
+   body+='<div class="heat-scroll" data-heat-scroll="'+di+'"><table class="heat-table" id="heatTable'+di+'"><thead><tr><th>№</th><th>Участник / команда</th><th>Категория</th><th>Время</th><th>Заход</th><th>Дорожка</th>'+(owner?'<th></th>':'')+'</tr></thead><tbody>';
    for(const [j,x] of rows.entries()){
+    const pause=pauses.get(x.wave);
+    if(pause&&rows[j-1]?.wave!==x.wave)body+='<tr data-heat-break><td colspan="'+(owner?7:6)+'"><b>Пауза · '+pause.start+'–'+pause.end+'</b><span class="muted small"> · '+pause.minutes+' мин после '+esc(raceDivTitle(divs.get(pause.afterDiv)))+'</span></td></tr>';
     const index=di+'-'+j,cat=raceDivTitle(divs.get(x.divId)),members=Array.isArray(x.persons)?x.persons.map(p=>[p.person?.last,p.person?.first].filter(Boolean).join(" ")).filter(Boolean).join(" · "):"";
     const waveInput=owner?'<input class="inp heat-number" aria-label="Заход '+esc(x.name)+'" type="number" min="1" max="'+maxWave+'" id="raceWave'+index+'" value="'+x.wave+'">':esc(x.wave);
-    const laneInput=owner?'<select class="inp heat-number" aria-label="Дорожка '+esc(x.name)+'" id="raceLane'+index+'">'+Array.from({length:x.team?3:6},(_,i)=>i+1).map(n=>'<option value="'+n+'"'+(n===x.lane?' selected':'')+'>'+n+'</option>').join("")+'</select>':esc(x.lane);
+    const laneInput=owner?'<select class="inp heat-number" aria-label="Дорожка '+esc(x.name)+'" id="raceLane'+index+'">'+Array.from({length:x.laneCapacity||(x.team?3:6)},(_,i)=>i+1).map(n=>'<option value="'+n+'"'+(n===x.lane?' selected':'')+'>'+n+'</option>').join("")+'</select>':esc(x.lane);
     body+='<tr data-heat-row data-category="'+esc(x.divId)+'" data-wave="'+x.wave+'" data-search="'+esc([x.name,members,x.number,cat].join(" ").toLowerCase())+'"><td class="mono heat-id" data-label="Номер">'+esc(x.number)+'</td><td class="heat-name"><b>'+esc(x.name)+'</b>'+(members?'<div class="muted tiny">'+esc(members)+'</div>':'')+'</td><td class="heat-cat">'+esc(cat)+'</td><td class="mono heat-time" data-label="Время">'+esc(x.start)+'</td><td class="heat-wave" data-label="Заход">'+waveInput+'</td><td class="heat-lane" data-label="Дорожка">'+laneInput+'</td>'+(owner?'<td class="heat-save"><button class="btn sm ghost" data-race-move="'+esc(x.key)+'" data-race-di="'+di+'" data-race-index="'+index+'">Перенести</button></td>':'')+'</tr>';
    }
    body+='</tbody></table></div>';
@@ -4934,7 +4978,7 @@ document.addEventListener("click", e=>{
   }
   if(ds.raceManage)return openRaceHeats(ds.raceManage);
   if(ds.raceHeatsLogin!==undefined)return needLogin("Войдите, чтобы управлять заходами Гонки Рекорда");
-  if(ds.raceHeatsRefresh){raceView().heatData=null;raceHeatsLoad(ds.raceHeatsRefresh,true);return;}
+  if(ds.raceHeatsRefresh){raceHeatsLoad(ds.raceHeatsRefresh,true);return;}
   if(ds.raceFormHeats){
     if(!canManageRaceHeats(ds.raceFormHeats))return;
     const payment=heatPaymentChoice();
@@ -4956,6 +5000,17 @@ document.addEventListener("click", e=>{
     const time=document.getElementById("raceFirst"+di)?.value;
     return raceHeatsAction(ev.id,{action:"configure",day:days[di],time});
   }
+  if(ds.heatTimingSave!==undefined){
+    if(!canManageRaceHeats(S.lb.ev))return;
+    const ev=EVENTS.find(e=>e.id===S.lb.ev),di=Number(ds.heatTimingSave),day=[...new Set([ev.date,ev.dateEnd||ev.date])][di];
+    if(!day)return;
+    const fields=["interval","individual","team"].map(key=>[key,document.getElementById("heatTiming"+key+di)]);
+    const rests=[...document.querySelectorAll('[data-heat-rest="'+di+'"]')];
+    if(fields.some(([,el])=>!el.value||!el.checkValidity())||rests.some(el=>!el.checkValidity()))return toast("Проверьте вместимость, интервал и длительность пауз");
+    const rules={...Object.fromEntries(fields.map(([key,el])=>[key,Number(el.value)])),
+     rests:Object.fromEntries(rests.filter(el=>Number(el.value)>0).map(el=>[el.dataset.division,Number(el.value)]))};
+    return raceHeatsAction(ev.id,{action:"configureTiming",day,rules,revision:raceView().heatData?.revision});
+  }
   if(ds.racePublish){
     if(!canManageRaceHeats(S.lb.ev))return;
     const ev=EVENTS.find(x=>x.id===S.lb.ev),days=[...new Set([ev.date,ev.dateEnd||ev.date])];
@@ -4973,8 +5028,14 @@ document.addEventListener("click", e=>{
     return raceHeatsAction(ev.id,{action:"publish",day,full:mode==="full"});
   }
   if(ds.heatExport!==undefined){
-    const ev=EVENTS.find(x=>x.id===S.lb.ev),day=[...new Set([ev.date,ev.dateEnd||ev.date])][Number(ds.heatExport)],rows=raceView().heatData?.days?.[day]||[];
-    const data=[["Номер","Участник / команда","Категория","Время","Заход","Дорожка"],...rows.map(x=>[x.number,x.name,raceDivTitle(ev.divisions.find(d=>d.id===x.divId)),x.start,x.wave,x.lane])];
+    const ev=EVENTS.find(x=>x.id===S.lb.ev),day=[...new Set([ev.date,ev.dateEnd||ev.date])][Number(ds.heatExport)],board=raceView().heatData,rows=board?.days?.[day]||[];
+    const pauses=new Map((board?.breaks?.[day]||[]).map(p=>[p.beforeWave,p]));
+    const data=[["Номер","Участник / команда","Категория","Время","Заход","Дорожка"]];
+    for(const x of rows){
+     const pause=pauses.get(x.wave);
+     if(pause){data.push(["","Пауза",raceDivTitle(ev.divisions.find(d=>d.id===pause.afterDiv)),pause.start+"–"+pause.end,"",""]);pauses.delete(x.wave);}
+     data.push([x.number,x.name,raceDivTitle(ev.divisions.find(d=>d.id===x.divId)),x.start,x.wave,x.lane]);
+    }
     return downloadXlsx("record-race-"+day+".xlsx",[{name:"Заходы",rows:data,cols:[16,35,32,12,12,12]}]);
   }
   if(ds.raceMove){
