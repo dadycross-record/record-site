@@ -120,6 +120,47 @@ function showCandidates(r,matches){
   return '<label class="choice"><input type="radio" name="candidate" value="'+esc(c.id)+'" '+(r.regId===c.id?'checked ':'')+(saving?'disabled ':'')+'> <b>'+esc(participantLabel(c))+'</b>'+(match?' <small>'+esc(labelOf(match))+'</small>':'')+'</label>';
  }).join('')||(q?'<p class="muted">По запросу заявки не найдены.</p>':'');
 }
+function stageTime(text){
+ const value=text.trim();
+ if(!value)return null;
+ if(!/^(?:\d{1,4}:[0-5]\d|\d{1,2}:[0-5]\d:[0-5]\d)$/.test(value)||secs(value)>86400)return NaN;
+ return secs(value);
+}
+function editedStages(r){
+ return Array.from({length:8},(_,index)=>{
+  const stage=r.protocol.stages[index];
+  const edit=r.edits?.[index]||{};
+  return {
+   run:edit.run===undefined?stage?.run??null:stageTime(edit.run),
+   station:(edit.station??stage?.station??'').trim(),
+   stationTime:edit.stationTime===undefined?stage?.stationTime??null:stageTime(edit.stationTime)
+  };
+ });
+}
+function stageEditor(r,candidate){
+ const input=(i,key,label,value,max)=>`<label>${label}<input type="text" data-stage="${i}" data-field="${key}" value="${esc(value)}" maxlength="${max}" ${key==='station'?'':'placeholder="мм:сс"'} ${saving?'disabled':''}></label>`;
+ return `<section class="stage-editor"><h3>Редактирование этапов</h3>
+  <p class="muted" id="run-distance">${runDistance(candidate)}</p>
+  <p class="muted">Укажите время в формате 3:59 или 1:02:30. Пустое поле оставляет этап без времени.</p>
+  ${Array.from({length:8},(_,i)=>{
+   const stage=r.protocol.stages[i], edit=r.edits?.[i]||{};
+   const time=key=>edit[key]??(stage?.[key]==null?'':duration(stage[key]));
+   return `<fieldset><legend>Этап ${i+1}</legend>
+    ${input(i,'run','Время бега',time('run'),8)}
+    ${input(i,'station','Название станции',edit.station??stage?.station??'',120)}
+    ${input(i,'stationTime','Время станции',time('stationTime'),8)}</fieldset>`;
+  }).join('')}</section>`;
+}
+function runDistance(candidate){
+ if(!candidate)return 'Дистанция определяется после выбора заявки.';
+ return candidate.runMeters===500?'First Start · бег по 500 м на этап':'Бег по 1 км на этап';
+}
+function stageSummary(p,stages){
+ const completed=stages.filter(s=>Number.isFinite(s.run)&&Number.isFinite(s.stationTime)).length;
+ const elapsed=stages.reduce((n,s)=>n+(s.run||0)+(s.stationTime||0),0);
+ const calc=elapsed+(p.penaltyTotal??p.penalties.reduce((n,x)=>n+(x.time??0),0));
+ return {completed,calc};
+}
 function render(){
  renderQueue();
  if(!selected){
@@ -127,10 +168,8 @@ function render(){
   return;
  }
  const r=selected,p=r.protocol, matches=suggestMatches(p,candidates);
- const completed=p.stages.filter(s=>s.run!==null&&s.stationTime!==null).length;
- const elapsed=p.stages.reduce((n,s)=>n+(s.run??0)+(s.stationTime??0),0);
- const calc=elapsed+(p.penaltyTotal??p.penalties.reduce((n,x)=>n+(x.time??0),0));
- const mismatch=p.total!==null&&p.total!==calc;
+ const stages=r.confirmed?p.stages:editedStages(r);
+ const {completed,calc}=stageSummary(p,stages);
  const duplicate=records.some(other=>other!==r&&other.protocol.number===p.number);
  const agreed=matches.length&&matches[0].rank===0&&matches.filter(m=>m.rank===0).length===1;
  const candidate=candidates.find(c=>c.id===r.regId);
@@ -141,22 +180,42 @@ function render(){
  (r.confirmed?'<p><span class="muted">На сайте:</span> '+esc(candidate?participantLabel(candidate):'Сохранённая заявка')+'</p>':
  '<p class="muted">'+(matches.length?'Проверьте ФИО и категорию. Если номер назначен, сверьте и его.':'Совпадений не найдено. Проверьте номер и ФИО или найдите заявку вручную.')+'</p>'+
  '<label for="candidate-query" class="sr">Найти заявку</label><input id="candidate-query" type="search" placeholder="Имя, фамилия или номер заявки"><div id="candidate-list"></div>')+'</div>'+
- '<div class="stats"><div><small>Старт</small><b>'+esc(p.start)+'</b></div><div><small>Итог из PDF</small><b>'+duration(p.total)+'</b></div><div><small>Сумма со штрафом</small><b>'+duration(calc)+'</b></div><div><small>Этапов в файле</small><b>'+completed+' из 8</b></div></div>'+
- (mismatch||completed!==8||duplicate?'<div class="notice">'+(mismatch?'Разница с итогом PDF: '+Math.abs(p.total-calc)+' сек. ':'')+(completed!==8?'Протокол неполный. ':'')+(duplicate?'В очереди есть другой протокол на этот номер.':'')+'</div>':'')+
- '<table class="table"><thead><tr><th>Этап</th><th>Бег</th><th>Станция</th><th>Время</th></tr></thead><tbody>'+Array.from({length:8},(_,i)=>{
+ '<div class="stats"><div><small>Старт</small><b>'+esc(p.start)+'</b></div><div><small>Итог из PDF</small><b>'+duration(p.total)+'</b></div><div><small>Сумма со штрафом</small><b id="stage-sum">'+duration(calc)+'</b></div><div><small>Заполнено этапов</small><b id="stage-completed">'+completed+' из 8</b></div></div>'+
+ '<div class="notice" id="stage-notice" hidden></div>'+
+ (r.confirmed?'<table class="table"><thead><tr><th>Этап</th><th>Бег</th><th>Станция</th><th>Время</th></tr></thead><tbody>'+Array.from({length:8},(_,i)=>{
  const stage=p.stages[i];return '<tr><td>'+(i+1)+'</td><td class="num">'+duration(stage?.run)+'</td><td>'+esc(stage?.station||'—')+'</td><td class="num">'+duration(stage?.stationTime)+'</td></tr>';
- }).join('')+'</tbody></table>'+
+ }).join('')+'</tbody></table>':stageEditor(r,candidate))+
  '<div class="penalty"><h3>Штрафы</h3><p class="muted">'+(p.penalties.length?p.penalties.map(x=>esc(x.label)+' · +'+duration(x.time)).join('<br>'):p.penaltyTotal?'Общий штраф: +'+duration(p.penaltyTotal):'В файле не указаны')+'</p></div>'+
  (!r.confirmed?'<label class="choice"><input type="checkbox" id="save-official-time" '+(!canSaveTime||saving?'disabled ':'')+(canSaveTime&&r.saveTime?'checked':'')+'> Сохранить итог из PDF как официальный результат</label><p class="muted tiny">Нужны оплаченная заявка и заполненное итоговое время. Публикация заходов не требуется.</p>':'')+
  '<div class="actions"><div>'+(r.files.length?r.files.map((file,i)=>'<button type="button" data-pdf="'+i+'">PDF'+(r.files.length>1?' '+(i+1):'')+'</button>').join(''):'<a class="button" href="'+fileUrl(r.regId)+'">Скачать PDF</a>')+'</div>'+
  (r.confirmed?'<button type="button" id="delete-protocol" '+(saving?'disabled':'')+'>Удалить протокол</button>':'<button class="primary" id="confirm" '+(!r.regId||saving?'disabled':'')+'>'+(saving?'Сохраняю…':'Подтвердить привязку')+'</button>')+
- '</div><p class="muted"><small>Время также можно внести вручную в разделе «Результаты».</small></p><p class="error" role="status">'+esc(r.error||'')+'</p>';
+ '</div><p class="muted"><small>Время также можно внести вручную в разделе «Результаты».</small></p><p class="error" id="record-error" role="status">'+esc(r.error||'')+'</p>';
+ const updateSummary=stages=>{
+  const {completed,calc}=stageSummary(p,stages);
+  const mismatch=p.total!==null&&p.total!==calc;
+  $('stage-sum').textContent=duration(calc);
+  $('stage-completed').textContent=completed+' из 8';
+  const notice=$('stage-notice');
+  notice.textContent=(mismatch?'Разница с итогом PDF: '+Math.abs(p.total-calc)+' сек. ':'')+
+    (completed!==8?'Протокол неполный. ':'')+(duplicate?'В очереди есть другой протокол на этот номер.':'');
+  notice.hidden=!notice.textContent;
+ };
+ updateSummary(stages);
  if(!r.confirmed){
+  $('detail').querySelector('.stage-editor').oninput=e=>{
+   const {stage,field}=e.target.dataset;
+   if(stage===undefined)return;
+   const edits=r.edits??={};
+   (edits[stage]??={})[field]=e.target.value;
+   e.target.removeAttribute('aria-invalid');
+   updateSummary(editedStages(r));
+  };
   showCandidates(r,matches);
   $('candidate-query').oninput=()=>showCandidates(r,matches);
   $('candidate-list').onchange=e=>{
    r.regId=e.target.value;
    r.saveTime=false;
+   $('run-distance').textContent=runDistance(candidates.find(c=>c.id===r.regId));
    const checkbox=$('save-official-time');
    checkbox.checked=false;
    checkbox.disabled=saving||!candidates.find(c=>c.id===r.regId)?.paid||!(p.total>0&&p.total<86400);
@@ -178,11 +237,23 @@ function readPdf(file){
 }
 async function confirmRecord(r){
  if(saving||r.confirmed||!r.regId)return;
+ const stages=editedStages(r);
+ const invalid=stages.findIndex(stage=>Number.isNaN(stage.run)||Number.isNaN(stage.stationTime));
+ if(invalid!==-1){
+  const field=Number.isNaN(stages[invalid].run)?'run':'stationTime';
+  const input=$('detail').querySelector(`[data-stage="${invalid}"][data-field="${field}"]`);
+  $('record-error').textContent=`Проверьте время в этапе ${invalid+1}. Формат — 3:59 или 1:02:30.`;
+  input.setAttribute('aria-invalid','true');
+  input.focus();
+  return;
+ }
+ const protocol=r.edits?{...r.protocol,stages}:r.protocol;
  saving=true;r.error='';render();
  try{
   const file=r.files[0];
-  const result=await request('POST',{regId:r.regId,protocol:r.protocol,filename:file.name,pdf:await readPdf(file),saveTime:!!r.saveTime});
+  const result=await request('POST',{regId:r.regId,protocol,filename:file.name,pdf:await readPdf(file),saveTime:!!r.saveTime});
   if(!saved.some(row=>row.reg_id===r.regId))saved.push(result.saved);
+  r.protocol=result.saved.protocol;
   r.confirmed=true;
   r.timeSaved=!!result.score;
   if(result.score)onScore?.(result.score);

@@ -7,7 +7,7 @@ const crypto = require('crypto');
 const https = require('https');
 const zlib = require('zlib');
 const { Pool } = require('./lib/pg');
-const { raceBoard, raceAgeGroup, raceRosterAge } = require('./lib/race-leaderboard');
+const { raceBoard, raceAgeGroup, raceRosterAge, divisionCode } = require('./lib/race-leaderboard');
 const { raceStageResults } = require('./lib/race-stage-results');
 const { isRace, raceHistory } = require('./lib/race-history');
 const raceHeats = require('./lib/race-heats');
@@ -600,7 +600,7 @@ route('GET','/api/admin/race-protocols/:id',async(req,res,u,body,{id})=>{
     }
   }
   const names=new Map(ev.divisions.map(d=>[d.id,d.name]));
-  const candidates=regs.map(r=>({id:r.id,name:displayName(r),number:numbers.get(r.id)||'',category:names.get(r.div_id)||'',team:r.team||'',paid:r.status==='paid'}));
+  const candidates=regs.map(r=>({id:r.id,name:displayName(r),number:numbers.get(r.id)||'',category:names.get(r.div_id)||'',team:r.team||'',paid:r.status==='paid',runMeters:/^race26-first-[fm]$/.test(divisionCode(r.div_id))?500:1000}));
   const saved=(await db.query('select reg_id,protocol,filename,created_at::text as revision from race_protocols where event_id=$1 order by created_at,reg_id',[id])).rows;
   return {event:ev.name,candidates,saved};
 });
@@ -616,6 +616,9 @@ route('POST','/api/admin/race-protocols/:id',async(req,res,u,body,{id})=>{
   const fingerprint=sha(JSON.stringify(protocol));
   const official=body.saveTime===true;
   const output=await db.tx(async q=>{
+    await q('select pg_advisory_xact_lock(hashtext($1))',['race-pdf:'+id+':'+sha(pdf)]);
+    const duplicate=(await q('select 1 from race_protocols where event_id=$1 and reg_id<>$2 and pdf=$3 limit 1',[id,regId,pdf])).rows[0];
+    if(duplicate)throw new HttpError(409,'Этот PDF уже привязан к другой заявке');
     const reg=(await q('select div_id,status from registrations where id=$1 and event_id=$2 and status in '+ACTIVE+' for update',[regId,id])).rows[0];
     if(!reg)throw new HttpError(404,'Действующая заявка на этот старт не найдена');
     let workout, value;
