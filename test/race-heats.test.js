@@ -45,6 +45,41 @@ test('moving into an occupied spot raises a conflict',()=>{
  assert.throws(()=>H.move(event,rows,saved,two.key,event.date,one.wave,one.lane),/Конфликт/);
 });
 
+test('draft moves and swaps keep the rest of the schedule and starting numbers',()=>{
+ const day=event.date,original=H.build(event,rows,{}).days[day];
+ const first=original.find(x=>x.key==='reg:1'),last=original.find(x=>x.key==='reg:7');
+ const moved=H.move(event,rows,{},first.key,day,8,2);
+ const byKey=(cfg,key)=>H.build(event,rows,cfg).days[day].find(x=>x.key===key);
+ assert.deepEqual(byKey(moved,last.key),{...last,locked:true});
+ assert.equal(byKey(moved,first.key).number,first.number);
+ const swapped=H.move(event,rows,moved,first.key,day,last.wave,last.lane,last.key);
+ assert.equal(byKey(swapped,last.key).wave,8);
+ assert.equal(byKey(swapped,first.key).divId,first.divId);
+ assert.throws(()=>H.move(event,rows,swapped,last.key,day,first.wave,first.lane,'reg:3'),/изменился/);
+ const extra=r('20',first.divId);
+ const numbers=H.build(event,[...rows,extra],moved).days[day].map(x=>x.number);
+ assert.equal(new Set(numbers).size,numbers.length);
+});
+
+test('a category moves as a block, shifting occupied waves only where needed',()=>{
+ const day=event.date,d=event.divisions[1].id;
+ const published=H.publish(event,rows,H.publish(event,rows,{},event.dateEnd),day);
+ const original=H.build(event,rows,published);
+ const draft=H.moveDivision(event,rows,published,day,d,1);
+ const preview=H.build(event,rows,draft,true);
+ assert.deepEqual(H.build(event,rows,draft).days,original.days);
+ assert.deepEqual([...new Set(preview.days[day].filter(x=>x.divId===d).map(x=>x.wave))],[1,2]);
+ assert.equal(preview.days[day].find(x=>x.key==='reg:8').wave,3);
+ for(const row of preview.days[day]){
+  const prev=original.days[day].find(x=>x.key===row.key);
+  assert.deepEqual([row.lane,row.number,row.divId],[prev.lane,prev.number,prev.divId]);
+ }
+ const applied=H.publishChanges(event,rows,draft,day);
+ assert.deepEqual(H.build(event,rows,applied).days,preview.days);
+ assert.deepEqual(applied.publishedPayment,published.publishedPayment);
+ assert.throws(()=>H.moveDivision(event,rows,draft,day,d,90),/не хватит времени/);
+});
+
 test('payment selection rebuilds heats and classifies a mixed team as unpaid',()=>{
  const [paid,unpaid,both]=[{paid:true,unpaid:false},{paid:false,unpaid:true},{paid:true,unpaid:true}];
  const regs=[
