@@ -24,6 +24,17 @@ test('publication locks existing start time and number when late athletes arrive
  const changed=H.build(event,[...rows,r('11','race26-ind-f')],saved).days[event.date].find(x=>x.key==='reg:2');
  assert.deepEqual([first.wave,first.lane,first.number],[changed.wave,changed.lane,changed.number]);
 });
+test('the publication button can publish one day, then a different day and staged moves together',()=>{
+ const first=H.publishReady(event,rows,{},[event.date]);
+ assert.deepEqual(first.published,{[event.date]:true});
+ assert.throws(()=>H.publishReady(event,rows,first,[event.date]),/нет подготовленных/);
+ assert.throws(()=>H.publishReady(event,rows,first,[event.dateEnd,event.dateEnd]),/Выберите дни/);
+ const staged=H.move(event,rows,first,'reg:1',event.date,10,1);
+ const both=H.publishReady(event,rows,staged,[event.date,event.dateEnd]);
+ assert.deepEqual(both.published,{[event.date]:true,[event.dateEnd]:true});
+ assert.equal(H.build(event,rows,both).days[event.date].find(row=>row.key==='reg:1').wave,10);
+ assert.equal(H.build(event,rows,both).days[event.dateEnd].length,1);
+});
 test('manual moves are staged, not visible publicly, then applied on full republish',()=>{
  const initial=H.publish(event,rows,{},event.date);
  const stable=H.build(event,rows,initial).days[event.date].find(x=>x.key==='reg:2');
