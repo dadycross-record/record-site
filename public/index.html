@@ -860,6 +860,53 @@ h2.ch{font-family:var(--f-display);font-weight:800;font-size:clamp(24px,7vw,40px
  .finance-table td[data-label]::before{content:attr(data-label);color:var(--muted)}
  .finance-table td:first-child{font-weight:750}.finance-row-actions{border-bottom:0!important}
 }
+.race-heat-page button:is(.btn,.iconbtn,.selbtn,[data-finder-tab]),
+.race-heat-page details[data-heat-panel]>summary {
+  min-height:44px;
+  height:auto;
+  border:1px solid transparent;
+  border-radius:8px;
+  background:var(--accent);
+  color:var(--accent-ink);
+  line-height:1.25;
+}
+.race-heat-page button:is(.btn,.selbtn,[data-finder-tab]) {
+  padding:8px 12px;
+  text-align:center;
+  white-space:normal;
+  overflow-wrap:anywhere;
+}
+.race-heat-page button.selbtn {text-align:left}
+.race-heat-page .row>.btn.sm {min-height:44px}
+.race-heat-page .selbtn .muted {color:inherit}
+.race-heat-page button.iconbtn {width:44px;min-width:44px;height:44px;flex:none}
+.race-heat-page button:disabled:is(.btn,.iconbtn) {
+  background:var(--accent-soft);
+  border-color:var(--accent-soft);
+  color:var(--muted);
+  opacity:1;
+}
+.race-heat-page details[data-heat-panel]>summary {cursor:pointer;padding:12px}
+.race-heat-page details.panel {margin:0}
+.race-heat-page .heat-header {margin:12px 0}
+.race-heat-page .heat-main-actions {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.race-heat-page .heat-main-action {display:grid;align-content:start;gap:6px;min-width:0}
+.race-heat-page .heat-main-action .chip {justify-self:start}
+.race-heat-page .heat-main-action .inp {width:100%;min-width:0}
+.race-heat-page .heat-order-row {gap:8px}
+.race-heat-page .heat-order-row .sp {min-width:0;overflow-wrap:anywhere}
+.race-heat-page .heat-inline-actions {display:grid;grid-template-columns:minmax(0,10rem) minmax(0,1fr);align-items:end;gap:8px}
+.race-heat-page .heat-inline-actions .inp,.race-heat-page .heat-tools .inp {min-height:44px}
+.race-heat-page .heat-tools button,.race-heat-page .heat-table .heat-number {min-height:44px}
+.race-heat-page .heat-table .heat-save .btn {width:100%;min-height:44px}
+.race-heat-page .heat-day-publish .btn {width:100%}
+.tabs button[data-evt="heats"][aria-selected="true"] {background:var(--accent);color:var(--accent-ink)}
+@media(max-width:600px){
+  .race-heat-page .heat-header {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .race-heat-page .heat-header b,.race-heat-page .heat-header button:only-of-type {grid-column:1/-1}
+  .race-heat-page .heat-main-actions {grid-template-columns:minmax(0,1fr)}
+  .race-heat-page .heat-inline-actions {grid-template-columns:repeat(2,minmax(0,1fr))}
+}
 </style>
 
 </head>
@@ -1566,11 +1613,11 @@ function raceHeatsScreen(ev,head,publishedOnly=false){
  if(!publishedOnly&&S.p.manageHeats&&!owner)head+='<div class="card stack" style="margin-top:12px"><div class="muted small">'+
   (USER?'Управление заходами доступно организатору и главному судье этого старта.':'Войдите под аккаунтом организатора или главного судьи, чтобы сформировать заходы.')+
   '</div>'+(!USER?'<button class="btn sm" data-race-heats-login>Войти</button>':'')+'</div>';
- if(!H)return {title:null,html:head+'<div class="card stack" style="margin-top:12px"><b>Заходы по времени</b><div class="muted">'+esc(R.heatError||"Загружаю актуальные заходы…")+'</div><button class="btn sm" data-race-heats-refresh="'+esc(ev.id)+'">Обновить</button></div>',
+ if(!H)return {title:null,html:'<div class="race-heat-page">'+head+'<div class="card stack" style="margin-top:12px"><b>Заходы по времени</b><div class="muted">'+esc(R.heatError||"Загружаю актуальные заходы…")+'</div><button class="btn sm" data-race-heats-refresh="'+esc(ev.id)+'">Обновить</button></div></div>',
   after:()=>{if(!R.heatLoading&&!R.heatError)raceHeatsLoad(ev.id,false,publishedOnly);}};
  const divs=new Map(ev.divisions.map(d=>[d.id,d]));
  const days=[...new Set([ev.date,ev.dateEnd||ev.date])];
- const header='<div class="row wrap" style="margin:12px 0"><b class="sp">Расписание заходов</b>'+
+ const header='<div class="row wrap heat-header"><b class="sp">Расписание заходов</b>'+
   (Object.values(H.days||{}).some(rows=>rows.length)?'<button class="btn sm" data-heat-export="all">Скачать все заходы в Excel</button>':'')+
   '<button class="btn sm ghost" data-race-heats-refresh="'+esc(ev.id)+'">Обновить</button></div>';
  let controls='';
@@ -1579,23 +1626,23 @@ function raceHeatsScreen(ev,head,publishedOnly=false){
   const order=(H.order||ev.divisions.map(d=>d.id));
   const ready=heatReadyDays(days,H);
   const timingDays=days.filter(day=>H.days?.[day]?.length);
-  const timingSelect=timingDays.length>1?'<select class="inp" id="raceTimingDay" aria-label="День для хронометража" style="width:auto;max-width:100%">'+
+  const timingSelect=timingDays.length>1?'<select class="inp" id="raceTimingDay" aria-label="День для хронометража">'+
    timingDays.map(day=>'<option value="'+esc(day)+'">'+esc(dayLabel(ev,day))+'</option>').join("")+'</select>':"";
-  const daySelect=ready.length>1?'<select class="inp" id="racePublishDayChoice" aria-label="День для публикации" style="width:auto;max-width:100%"><option value="all">Оба дня</option>'+
+  const daySelect=ready.length>1?'<select class="inp" id="racePublishDayChoice" aria-label="День для публикации"><option value="all">Оба дня</option>'+
    ready.map(day=>'<option value="'+esc(day)+'">'+esc(dayLabel(ev,day))+'</option>').join("")+'</select>':"";
   const publicationStatus=!ready.length&&days.every(day=>H.published?.[day])?'<span class="chip ok">Все дни опубликованы</span>':"";
   controls='<div class="card stack" role="group" aria-labelledby="racePaymentTitle" style="margin-bottom:14px"><b id="racePaymentTitle">Заявки для заходов</b>'+
    '<div class="row wrap" style="gap:8px 16px">'+[["paid","Оплаченные"],["unpaid","Неоплаченные"]].map(([key,title])=>
     '<label class="check"><input type="checkbox" data-race-payment="'+key+'" '+(payment[key]?'checked':'')+'><span>'+title+'</span></label>').join("")+'</div>'+
    '<div class="muted small">Команда считается оплаченной, когда оплатили все её участники.</div>'+
-   '<div class="row wrap" style="gap:8px"><button class="btn sm ghost" data-race-form-heats="'+esc(ev.id)+'">Сформировать заходы</button>'+
-   '<button class="btn sm" data-race-timing '+(timingDays.length?'':'disabled')+'>Хронометраж</button>'+timingSelect+
-   '<button class="btn sm" data-race-publish-ready '+(ready.length?'':'disabled')+'>Опубликовать заходы</button>'+daySelect+publicationStatus+'</div>'+
+   '<div class="heat-main-actions"><div class="heat-main-action"><button class="btn sm" data-race-form-heats="'+esc(ev.id)+'">Сформировать заходы</button></div>'+
+   '<div class="heat-main-action"><button class="btn sm" data-race-timing '+(timingDays.length?'':'disabled')+'>Хронометраж</button>'+timingSelect+'</div>'+
+   '<div class="heat-main-action"><button class="btn sm" data-race-publish-ready '+(ready.length?'':'disabled')+'>Опубликовать заходы</button>'+daySelect+publicationStatus+'</div></div>'+
    '<div class="muted small" role="status">Выбрано для черновика · '+heatPaymentLabel(payment)+'</div></div>'+
    '<details class="card" data-heat-panel="order" style="margin-bottom:14px"><summary style="cursor:pointer;font-weight:750">Порядок автоматической расстановки</summary><div class="muted small" style="margin:10px 0">Порядок применяется к свободным местам при расчёте. Для перестановки уже сформированных заходов выберите категорию нужного дня.</div>'+
    order.map((id,i)=>{
     const d=divs.get(id);if(!d)return "";
-    return '<div class="arow"><span class="mono small">'+(i+1)+'</span><span class="sp">'+esc(raceDivTitle(d))+'</span>'+
+    return '<div class="arow heat-order-row"><span class="mono small">'+(i+1)+'</span><span class="sp">'+esc(raceDivTitle(d))+'</span>'+
       '<button class="iconbtn sm" data-race-order="'+i+'|up" '+(i?'':'disabled')+' aria-label="Выше">↑</button>'+
       '<button class="iconbtn sm" data-race-order="'+i+'|down" '+(i===order.length-1?'disabled':'')+' aria-label="Ниже">↓</button></div>';
    }).join("")+'</details>';
@@ -1610,9 +1657,9 @@ function raceHeatsScreen(ev,head,publishedOnly=false){
   const pauses=new Map((H.breaks?.[day]||[]).map(p=>[p.beforeWave,p]));
   body+='<section class="card stack" style="margin-bottom:14px"><div class="row wrap" style="gap:8px"><b class="sp">'+esc(dayLabel(ev,day))+'</b><span class="chip '+(pub&&!recalculated?'ok':'neutral')+'">'+(recalculated?'Черновик пересчёта':pub?'Опубликовано':'Черновик')+'</span></div>';
   if(owner){
-   body+='<div class="row wrap" style="gap:8px"><label class="f" style="max-width:160px">Первый заход<input class="inp" type="time" id="raceFirst'+di+'" value="'+esc(time)+'"></label>'+
+   body+='<div class="heat-inline-actions"><label class="f">Первый заход<input class="inp" type="time" id="raceFirst'+di+'" value="'+esc(time)+'"></label>'+
      (pub?'<button class="btn sm ghost" data-race-recalculate="'+di+'">Пересчитать черновик</button>':'<button class="btn sm ghost" data-race-start="'+di+'">Сохранить начало</button>')+'</div>'+
-     (pub&&H.pendingDays?.includes(day)?'<button class="btn sm" data-race-publish="'+di+'">'+(recalculated?'Опубликовать пересчёт':'Опубликовать перестановки')+'</button>':'')+
+     (pub&&H.pendingDays?.includes(day)?'<div class="heat-day-publish"><button class="btn sm" data-race-publish="'+di+'">'+(recalculated?'Опубликовать пересчёт':'Опубликовать перестановки')+'</button></div>':'')+
      '<div class="muted tiny">'+(pub?'Сейчас опубликовано начало в '+esc(H.publishedStart?.[day]||time)+(recalculated?'. В таблице показан новый черновик.':'.'):'Этот список видишь только ты. При новых регистрациях черновик пересчитывается автоматически.')+'</div>';
    if(H.rules?.[day])body+=heatTimingPanel(H,divs,day,di,pub);
   }
@@ -1625,7 +1672,7 @@ function raceHeatsScreen(ev,head,publishedOnly=false){
     body+='<details class="panel stack" data-heat-panel="move-'+di+'"><summary>Перенести категорию</summary><div class="stack" style="margin-top:8px">'+
      '<label class="f">Категория для переноса<select class="inp" id="raceMoveDivision'+di+'">'+
      opts(cats.map(id=>[id,raceDivTitle(divs.get(id))]))+'</select></label>'+
-     '<div class="row wrap"><label class="f">Новый первый заход категории<input class="inp" type="number" min="1" max="'+maxWave+'" inputmode="numeric" id="raceDivisionWave'+di+'"></label>'+
+     '<div class="heat-inline-actions"><label class="f">Новый первый заход категории<input class="inp" type="number" min="1" max="'+maxWave+'" inputmode="numeric" id="raceDivisionWave'+di+'"></label>'+
      '<button class="btn sm" data-race-move-division="'+di+'">Перенести всю категорию</button></div>'+
      '<div class="muted small">Заходы категории ставятся подряд в пределах дня. Если место занято, следующие заходы сдвигаются.</div></div></details>';
    }
@@ -1645,7 +1692,7 @@ function raceHeatsScreen(ev,head,publishedOnly=false){
  }
  if(owner&&H.pending?.length)controls+='<div class="rule small">Не распределено: '+H.pending.length+' записей. Проверьте вместимость дня.</div>';
  if(!owner&&!Object.keys(H.days||{}).length)body='<div class="card muted small">Организатор пока не опубликовал заходы. Дата, время и стартовый номер появятся после публикации.</div>';
- return {title:null,html:head+header+controls+body,after:()=>{
+ return {title:null,html:'<div class="race-heat-page">'+head+header+controls+body+'</div>',after:()=>{
    for(const [di,f] of Object.entries(R.heatFilters||{})){
     for(const [attr,val] of [["query",f.q],["category",f.cat],["wave",f.wave]]){const el=document.querySelector('[data-heat-'+attr+'="'+di+'"]');if(el)el.value=val;}
     filterHeatTable(di);
