@@ -577,11 +577,17 @@ async function raceHeatView(ev,u,{officialOnly=false,publishedOnly=false}={}){
   const canManage=!publishedOnly&&await raceHeatAllowed(u,ev.id);
   const result=raceHeats.build(ev,regs,cfg,canManage);
   if(canManage){
+    const people=new Map(regs.map(r=>[r.id,r.person]));
     result.pendingDays=[...new Set(Object.values(cfg.pendingMoves).map(a=>a.day))];
     result.hasUnpublishedChanges=result.pendingDays.length>0;
     for(const rows of Object.values(result.days)){
-      for(const row of rows)if(row.persons){
-        row.persons=row.persons.map(({person})=>({person:{first:person?.first,last:person?.last}}));
+      for(const row of rows){
+        if(row.team){
+          row.persons=row.persons.map(({person})=>({person:{first:person?.first,last:person?.last}}));
+        }else{
+          const person=people.get(row.ids[0]);
+          row.timingName=[person?.first,person?.last].filter(Boolean).join(' ').trim()||row.name;
+        }
       }
     }
     result.vacancies=Object.fromEntries(Object.entries(board.days).filter(([day])=>cfg.published[day]).map(([day,rows])=>{

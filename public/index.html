@@ -1545,6 +1545,19 @@ function exportRaceHeats(ev,board,days,allDays){
   {name:allDays?"Все заходы":"Заходы",rows:data,cols:allDays?[14,12,10,10,16,35,32,42,16]:[16,35,32,12,12,12]}
  ]);
 }
+function exportRaceTiming(ev,day,rows){
+ const divs=new Map(ev.divisions.map(d=>[d.id,d])),numbers=new Set();
+ const data=[["номер","Имя","Категория"]];
+ for(const row of rows){
+  const suffix=String(row.number??"").match(/(?:^|-)([0-9]+)$/);
+  const number=Number(suffix?.[1]);
+  if(!Number.isSafeInteger(number)||number<1)return toast("Проверьте стартовые номера в заходах выбранного дня");
+  if(numbers.has(number))return toast("В выбранном дне повторяется стартовый номер "+number);
+  numbers.add(number);
+  data.push([number,row.timingName||row.name,raceDivTitle(divs.get(row.divId))]);
+ }
+ return downloadXlsx("record-race-timing-"+day+".xlsx",[{name:"Хронометраж",rows:data,cols:[12,35,38]}]);
+}
 const heatReadyDays=(days,board)=>days.filter(day=>board.published?.[day]?board.pendingDays?.includes(day):board.days?.[day]?.length);
 function raceHeatsScreen(ev,head,publishedOnly=false){
  const R=heatScreenState(publishedOnly),owner=!publishedOnly&&canManageRaceHeats(ev.id),H=R.heatData&&R.heatData.eventId===ev.id?R.heatData:null;
@@ -1563,6 +1576,9 @@ function raceHeatsScreen(ev,head,publishedOnly=false){
   const payment=H.payment||allHeatPayments;
   const order=(H.order||ev.divisions.map(d=>d.id));
   const ready=heatReadyDays(days,H);
+  const timingDays=days.filter(day=>H.days?.[day]?.length);
+  const timingSelect=timingDays.length>1?'<select class="inp" id="raceTimingDay" aria-label="День для хронометража" style="width:auto;max-width:100%">'+
+   timingDays.map(day=>'<option value="'+esc(day)+'">'+esc(dayLabel(ev,day))+'</option>').join("")+'</select>':"";
   const daySelect=ready.length>1?'<select class="inp" id="racePublishDayChoice" aria-label="День для публикации" style="width:auto;max-width:100%"><option value="all">Оба дня</option>'+
    ready.map(day=>'<option value="'+esc(day)+'">'+esc(dayLabel(ev,day))+'</option>').join("")+'</select>':"";
   const publicationStatus=!ready.length&&days.every(day=>H.published?.[day])?'<span class="chip ok">Все дни опубликованы</span>':"";
@@ -1571,6 +1587,7 @@ function raceHeatsScreen(ev,head,publishedOnly=false){
     '<label class="check"><input type="checkbox" data-race-payment="'+key+'" '+(payment[key]?'checked':'')+'><span>'+title+'</span></label>').join("")+'</div>'+
    '<div class="muted small">Команда считается оплаченной, когда оплатили все её участники.</div>'+
    '<div class="row wrap" style="gap:8px"><button class="btn sm ghost" data-race-form-heats="'+esc(ev.id)+'">Сформировать заходы</button>'+
+   '<button class="btn sm" data-race-timing '+(timingDays.length?'':'disabled')+'>Хронометраж</button>'+timingSelect+
    '<button class="btn sm" data-race-publish-ready '+(ready.length?'':'disabled')+'>Опубликовать заходы</button>'+daySelect+publicationStatus+'</div>'+
    '<div class="muted small" role="status">Выбрано для черновика · '+heatPaymentLabel(payment)+'</div></div>'+
    '<details class="card" data-heat-panel="order" style="margin-bottom:14px"><summary style="cursor:pointer;font-weight:750">Порядок автоматической расстановки</summary><div class="muted small" style="margin:10px 0">Порядок применяется к свободным местам при расчёте. Для перестановки уже сформированных заходов выберите категорию нужного дня.</div>'+
@@ -5026,6 +5043,14 @@ document.addEventListener("click", e=>{
     const payment=heatPaymentChoice();
     if(!payment.paid&&!payment.unpaid)return toast("Выберите хотя бы один вариант");
     return raceHeatsAction(ds.raceFormHeats,{action:"configure",payment});
+  }
+  if(ds.raceTiming!==undefined){
+    const ev=EVENTS.find(e=>e.id===S.lb.ev),board=raceView().heatData;
+    if(!ev||board?.eventId!==ev.id||!canManageRaceHeats(ev.id))return;
+    const days=[...new Set([ev.date,ev.dateEnd||ev.date])].filter(day=>board.days?.[day]?.length);
+    const day=document.getElementById("raceTimingDay")?.value||days[0];
+    if(!days.includes(day))return;
+    return exportRaceTiming(ev,day,board.days[day]);
   }
   if(ds.racePublishReady!==undefined){
     if(!canManageRaceHeats(S.lb.ev))return;
