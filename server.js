@@ -571,7 +571,7 @@ async function raceHeatView(ev,u){
   result.hasUnpublishedChanges=canManage&&Object.keys(cfg.pendingMoves||{}).length>0;
   if(!canManage){
    result.days=Object.fromEntries(Object.entries(result.days).filter(([day])=>cfg.published[day]));
-   delete result.order;delete result.start;delete result.pending;
+   delete result.order;delete result.start;delete result.pending;delete result.payment;delete result.publishedPayment;
    result.days=Object.fromEntries(Object.entries(result.days).map(([day,rows])=>[day,rows.map(x=>({name:x.name,divId:x.divId,day:x.day,size:x.size,wave:x.wave,lane:x.lane,start:x.start,number:x.number,team:x.team,myIds:u?x.ids.filter(id=>regs.some(r=>r.id===id&&(String(r.user_id)===String(u.id)||String(r.athlete_user)===String(u.id)))):[]}))]));
   }
   return result;
@@ -682,6 +682,10 @@ route('POST','/api/admin/race/heats/:id',async(req,res,u,body,params)=>{
   let cfg=raceHeats.settingsFor(ev,old), regs=await raceHeatRegistrations(ev,q);
   const action=String(body.action||'');
   if(action==='configure'){
+   if(body.payment!==undefined){
+    if(!raceHeats.validPayment(body.payment))throw bad('Выберите оплаченные и/или неоплаченные заявки');
+    cfg.payment={paid:body.payment.paid,unpaid:body.payment.unpaid};
+   }
    if(Array.isArray(body.order)){
     const ids=ev.divisions.map(d=>d.id);
     if(body.order.length!==ids.length||new Set(body.order).size!==ids.length||body.order.some(id=>!ids.includes(id)))throw bad('Порядок должен содержать каждую категорию ровно один раз');

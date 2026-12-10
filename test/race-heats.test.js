@@ -45,6 +45,38 @@ test('moving into an occupied spot raises a conflict',()=>{
  assert.throws(()=>H.move(event,rows,saved,two.key,event.date,one.wave,one.lane),/Конфликт/);
 });
 
+test('payment selection rebuilds heats and classifies a mixed team as unpaid',()=>{
+ const [paid,unpaid,both]=[{paid:true,unpaid:false},{paid:false,unpaid:true},{paid:true,unpaid:true}];
+ const regs=[
+  r('1','race26-ind-f',null,'paid'),r('2','race26-ind-f'),r('3','race26-ind-f',null,'cancelled'),
+  r('4','race26-pair-f','A','paid'),r('5','race26-pair-f','A'),
+  r('6','race26-pair-f','B','paid'),r('7','race26-pair-f','B','paid'),
+  r('8','race26-pair-f','C','paid')
+ ];
+ const ids=payment=>Object.values(H.build(event,regs,{payment}).days).flat().map(x=>x.ids);
+ assert.deepEqual(ids(paid),[['1'],['6','7']]);
+ assert.deepEqual(ids(unpaid),[['2'],['4','5']]);
+ assert.deepEqual(ids(both),[['1'],['2'],['4','5'],['6','7']]);
+ assert.equal(H.validPayment({paid:false,unpaid:false}),false);
+});
+
+test('a published day keeps its payment selection until a full republication',()=>{
+ const paid={paid:true,unpaid:false},unpaid={paid:false,unpaid:true};
+ const regs=[r('1','race26-ind-f',null,'paid'),r('2','race26-ind-f'),r('3','race26-pair-f','A'),r('4','race26-pair-f','A')];
+ const day=event.date;
+ const saved=H.publish(event,regs,{payment:paid},day);
+ const draft=H.move(event,regs,{...saved,payment:unpaid},'reg:1',day,9,1);
+ const late=[...regs,r('5','race26-ind-f')];
+ const existing=H.build(event,late,draft);
+ assert.deepEqual(existing.days[day].map(x=>x.ids),[['1']]);
+ assert.deepEqual(existing.days[event.dateEnd].map(x=>x.ids),[['3','4']]);
+ const revised=H.publish(event,late,draft,day,true);
+ assert.deepEqual(H.build(event,late,revised).days[day].map(x=>x.ids),[['2'],['5']]);
+ assert.equal(revised.assignments['reg:1'],undefined);
+ const afterPayment=late.map(reg=>reg.id==='2'?{...reg,status:'paid'}:reg);
+ assert.deepEqual(H.build(event,afterPayment,revised).days[day].map(x=>x.ids),[['2'],['5']]);
+});
+
 test('six singles, three doubles or three four-person relay teams start per wave',()=>{
  const ev={id:H.EVENT_ID,date:'2026-12-12',dateEnd:'2026-12-13',divisions:[
   {id:'race26-ind-f',name:'Женщины OPEN',type:'ind'},
