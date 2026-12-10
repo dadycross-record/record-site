@@ -550,11 +550,11 @@ const raceHeatEvent = async id => {
  return ev;
 };
 const raceHeatRegistrations = async (ev,q=db.query.bind(db)) =>
- (await q(`select id, pub, event_id, div_id, person, team, status, paid, due, waiver, user_id, athlete_user, created_at from registrations where event_id=$1 and status in ${ACTIVE} order by created_at,id`,[ev.id])).rows;
+ (await q(`select id, pub, event_id, div_id, person, team, status, paid, due, waiver, who, user_id, athlete_user, created_at from registrations where event_id=$1 and status in ${ACTIVE} order by created_at,id`,[ev.id])).rows;
 const raceHeatAllowed = async (u,event)=>!!u&&(['owner','admin'].includes(u.role)||(await headJudgeEvents(u)).includes(event));
 // The published snapshot is incrementally extended for new registrants only. Existing
 // wave/time/number allocations remain locked, even if a participant cancels.
-async function raceHeatView(ev,u){
+async function raceHeatView(ev,u,{officialOnly=false}={}){
  return db.tx(async q=>{
   await q('select pg_advisory_xact_lock(hashtext($1))',['race-heats:'+ev.id]);
   const prior=(await q('select plan from race_heat_plans where event_id=$1',[ev.id])).rows[0]?.plan||{};
@@ -573,6 +573,7 @@ async function raceHeatView(ev,u){
    await q("insert into race_heat_plans(event_id,plan,updated_by) values($1,$2,$3) on conflict(event_id) do update set plan=excluded.plan,updated_at=now(),updated_by=excluded.updated_by",
      [ev.id,JSON.stringify(cfg),'auto-assignment']);
   }
+  if(officialOnly)return board;
   const canManage=await raceHeatAllowed(u,ev.id);
   const result=raceHeats.build(ev,regs,cfg,canManage);
   if(canManage){
@@ -593,11 +594,38 @@ async function raceHeatView(ev,u){
    result.days=Object.fromEntries(Object.entries(result.days).filter(([day])=>cfg.published[day]));
    result.breaks=Object.fromEntries(Object.entries(result.breaks).filter(([day])=>cfg.published[day]));
    for(const key of ['order','start','pending','payment','publishedPayment','rules','publishedRules','maxWave','divisionsByDay','unplacedByDay'])delete result[key];
-   result.days=Object.fromEntries(Object.entries(result.days).map(([day,rows])=>[day,rows.map(x=>({name:x.name,divId:x.divId,day:x.day,size:x.size,wave:x.wave,lane:x.lane,start:x.start,number:x.number,team:x.team,myIds:u?x.ids.filter(id=>regs.some(r=>r.id===id&&(String(r.user_id)===String(u.id)||String(r.athlete_user)===String(u.id)))):[]}))]));
+   const kids=new Set((u?.kids||[]).map(k=>k.id));
+   const own=new Set(u?regs.filter(r=>String(r.user_id)===String(u.id)||String(r.athlete_user)===String(u.id)||kids.has(r.who)).map(r=>r.id):[]);
+   result.days=Object.fromEntries(Object.entries(result.days).map(([day,rows])=>[day,rows.map(x=>({name:x.name,divId:x.divId,day:x.day,size:x.size,wave:x.wave,lane:x.lane,start:x.start,number:x.number,team:x.team,myIds:x.ids.filter(id=>own.has(id))}))]));
   }
   delete result.waves;
   return result;
  });
+}
+async function raceHeatsForOrders(regs){
+ const ownRace=regs.filter(r=>r.event_id===raceHeats.EVENT_ID&&['new','paid'].includes(r.status));
+ const personal=new Map();
+ if(!ownRace.length)return personal;
+ const {rows:[saved]}=await db.query('select plan from race_heat_plans where event_id=$1',[raceHeats.EVENT_ID]);
+ if(!Object.values(saved?.plan?.published||{}).some(Boolean))return personal;
+ const ev=((await rawContent()).EVENTS||[]).find(e=>e.id===raceHeats.EVENT_ID);
+ if(!ev)return personal;
+ const ids=new Set(ownRace.map(r=>r.id));
+ for(const reg of ownRace){
+  const division=ev.divisions.find(d=>d.id===reg.div_id);
+  if(division&&saved.plan.published[raceHeats.dayOf(ev,division)])personal.set(reg.id,{state:'unassigned'});
+ }
+ let plan=raceHeats.build(ev,await raceHeatRegistrations(ev),saved.plan);
+ // Normally the official allocation is already saved. Allocate late eligible orders under the existing lock.
+ const publishedRows=board=>Object.entries(board.days).filter(([day])=>board.published[day]).flatMap(([,rows])=>rows);
+ if(publishedRows(plan).some(row=>!row.locked&&row.ids.some(id=>ids.has(id)))){
+  plan=await raceHeatView(ev,null,{officialOnly:true});
+ }
+ for(const row of publishedRows(plan)){
+  const {day,start,wave,lane,number}=row;
+  for(const id of row.ids)if(ids.has(id))personal.set(id,{state:'assigned',day,start,wave,lane,number});
+ }
+ return personal;
 }
 const raceProtocolEvent = async id => {
   const event=((await rawContent()).EVENTS||[]).find(e=>e.id===id);
@@ -732,6 +760,9 @@ route('POST','/api/admin/race/heats/:id',async(req,res,u,body,params)=>{
   }else if(action==='publishChanges'){
    try{cfg=raceHeats.publishChanges(ev,regs,cfg,String(body.day||''));}
    catch(e){throw bad(e.message);}
+  }else if(action==='publishReady'){
+   try{cfg=raceHeats.publishReady(ev,regs,cfg,body.days);}
+   catch(e){throw bad(e.message);}
   }else if(action==='publish'){
    const day=String(body.day||'');
    if(!(day in cfg.start))throw bad('Неверный день старта');
@@ -802,10 +833,12 @@ async function myOrders(uid) {
   const ops=(await db.query(`select f.* from financial_operations f where f.reg_id in
     (select id from registrations where ${ownRegistrations}) order by f.created_at desc,f.id desc`,[uid])).rows;
   const rows=new Map(finance.report(regs,ops).rows.map(r=>[r.id,r]));
+  const heats=await raceHeatsForOrders(regs);
   return regs.map(r=>{
     const f=rows.get(r.id);
     return { ...orderOut(r), mine: Number(r.user_id) === Number(uid),
       self: (r.who === 'me' && Number(r.user_id) === Number(uid)) || Number(r.athlete_user) === Number(uid),
+      ...(heats.has(r.id)?{raceHeat:heats.get(r.id)}:{}),
       finance: {state:f.state,paid:f.paid,refunded:f.refunded,balance:f.balance,debt:f.debt} };
   });
 }

@@ -1464,7 +1464,7 @@ async function raceHeatsAction(ev,payload){
  const state=raceView();if(state.heatSaving||state.heatLoading)return;state.heatSaving=true;
  try{
   await api("POST","/api/admin/race/heats/"+encodeURIComponent(ev),payload);
-  if(await raceHeatsLoad(ev,true))toast("Настройки заходов сохранены");
+  if(await raceHeatsLoad(ev,true))toast(payload.action.startsWith("publish")?"Заходы опубликованы":"Настройки заходов сохранены");
  }catch(err){toast(err.message||"Не удалось сохранить изменения");}finally{state.heatSaving=false;}
 }
 function filterHeatTable(di){
@@ -1540,6 +1540,7 @@ function exportRaceHeats(ev,board,days,allDays){
   {name:allDays?"Все заходы":"Заходы",rows:data,cols:allDays?[14,12,10,10,16,35,32,42,16]:[16,35,32,12,12,12]}
  ]);
 }
+const heatReadyDays=(days,board)=>days.filter(day=>board.published?.[day]?board.pendingDays?.includes(day):board.days?.[day]?.length);
 function raceHeatsScreen(ev,head){
  const R=raceView(),owner=canManageRaceHeats(ev.id),H=R.heatData&&R.heatData.eventId===ev.id?R.heatData:null;
  if(S.p.manageHeats&&!owner)head+='<div class="card stack" style="margin-top:12px"><div class="muted small">'+
@@ -1556,11 +1557,17 @@ function raceHeatsScreen(ev,head){
  if(owner){
   const payment=H.payment||allHeatPayments;
   const order=(H.order||ev.divisions.map(d=>d.id));
+  const ready=heatReadyDays(days,H);
+  const daySelect=ready.length>1?'<select class="inp" id="racePublishDayChoice" aria-label="День для публикации" style="width:auto;max-width:100%"><option value="all">Оба дня</option>'+
+   ready.map(day=>'<option value="'+esc(day)+'">'+esc(dayLabel(ev,day))+'</option>').join("")+'</select>':"";
+  const publicationStatus=!ready.length&&days.every(day=>H.published?.[day])?'<span class="chip ok">Все дни опубликованы</span>':"";
   controls='<div class="card stack" role="group" aria-labelledby="racePaymentTitle" style="margin-bottom:14px"><b id="racePaymentTitle">Заявки для заходов</b>'+
    '<div class="row wrap" style="gap:8px 16px">'+[["paid","Оплаченные"],["unpaid","Неоплаченные"]].map(([key,title])=>
     '<label class="check"><input type="checkbox" data-race-payment="'+key+'" '+(payment[key]?'checked':'')+'><span>'+title+'</span></label>').join("")+'</div>'+
    '<div class="muted small">Команда считается оплаченной, когда оплатили все её участники.</div>'+
-   '<div class="row wrap" style="gap:8px"><button class="btn sm" data-race-form-heats="'+esc(ev.id)+'">Сформировать заходы</button><span class="muted small" role="status">Выбрано для черновика · '+heatPaymentLabel(payment)+'</span></div></div>'+
+   '<div class="row wrap" style="gap:8px"><button class="btn sm ghost" data-race-form-heats="'+esc(ev.id)+'">Сформировать заходы</button>'+
+   '<button class="btn sm" data-race-publish-ready '+(ready.length?'':'disabled')+'>Опубликовать заходы</button>'+daySelect+publicationStatus+'</div>'+
+   '<div class="muted small" role="status">Выбрано для черновика · '+heatPaymentLabel(payment)+'</div></div>'+
    '<details class="card" data-heat-panel="order" style="margin-bottom:14px"><summary style="cursor:pointer;font-weight:750">Порядок автоматической расстановки</summary><div class="muted small" style="margin:10px 0">Порядок применяется к свободным местам при расчёте. Для перестановки уже сформированных заходов выберите категорию нужного дня.</div>'+
    order.map((id,i)=>{
     const d=divs.get(id);if(!d)return "";
@@ -1579,10 +1586,8 @@ function raceHeatsScreen(ev,head){
   if(owner){
    body+='<div class="row wrap" style="gap:8px"><label class="f" style="max-width:160px">Первый заход<input class="inp" type="time" id="raceFirst'+di+'" value="'+esc(time)+'" '+(pub?'disabled':'')+'></label>'+
      (pub?'':'<button class="btn sm ghost" data-race-start="'+di+'">Сохранить начало</button>')+'</div>'+
-     '<label class="check" style="gap:8px"><input type="checkbox" data-race-pub-day="'+di+'" '+(pub?'checked disabled':'')+'><span>Опубликовать заходы · '+(pub?'опубликованы':'пока черновик')+'</span></label>'+
      (pub?(H.pendingDays?.includes(day)?'<button class="btn sm" data-race-publish="'+di+'|changes">Опубликовать перестановки</button><div class="muted small">Ниже черновик перестановок. Атлеты пока видят опубликованное время.</div>':'')+
-           '<button class="btn sm ghost" data-race-publish="'+di+'|full">Полный перерасчёт и повторная публикация</button>':
-           '<div class="muted tiny">Отметь галочку выше, чтобы опубликовать заходы этого дня.</div>')+
+           '<button class="btn sm ghost" data-race-publish="'+di+'|full">Полный перерасчёт и повторная публикация</button>':'')+
      '<div class="muted tiny">'+(pub?'Опубликованный состав · '+heatPaymentLabel(H.publishedPayment?.[day]||allHeatPayments)+'. Полный перерасчёт применит выбор из блока «Заявки для заходов».':'Этот список видишь только ты. При новых регистрациях черновик пересчитывается автоматически.')+'</div>';
    if(H.rules?.[day])body+=heatTimingPanel(H,divs,day,di,pub);
   }
@@ -2327,7 +2332,7 @@ orders(){
   const rows=datedFeed(items,x=>x.kind==="order"?orderCard(x.data):archivedHistoryCards([x.data],true),x=>EVENTS.find(e=>e.id===x.event)||(x.kind==="archive"?{date:x.data.date,status:"ended"}:null));
   const crew=selected.id==="self"?MYCREW.filter(c=>!historyHidden("crew",c.id)&&(pastStart(c.event)===(period==="ended"))):[];
   const nm=[ME.first,ME.last].filter(Boolean).join(" ")||"Я";
-  return {title:"Мои старты",after:()=>{const R=raceView();if(orders.some(o=>o.event==="evmvwkp907")&&!R.heatData&&!R.heatLoading&&!R.heatError)raceHeatsLoad("evmvwkp907");},html:`
+  return {title:"Мои старты",html:`
   <div class="pills profile-performers" role="tablist" aria-label="Участник">${groups.map(g=>`<button role="tab" aria-selected="${g.id===selected.id}" data-orders-performer="${esc(g.id)}" title="${esc(g.id==="self"?nm:g.name)}">${esc(g.id==="self"?"Я":g.name)}</button>`).join("")}</div>
   <div class="tabs" role="tablist" style="margin-top:12px">${[["current","Актуальные"],["ended","Завершённые"]].map(([id,title])=>`<button role="tab" aria-selected="${id===period}" data-start-period="${id}">${title}</button>`).join("")}</div>
   ${items.length?rows:""}${myCrewList(crew)}${!items.length&&!crew.length?'<div class="empty">В этом разделе стартов пока нет</div>':""}`};
@@ -2587,11 +2592,10 @@ function orderCard(o){
   const ev = EVENTS.find(e=>e.id===o.event) || {name:"Старт удалён",divisions:[],format:"onsite",status:"ended",date:o.date}, d = ev.divisions.find(x=>x.id===o.div) || {name:""};
   const stMap = {new:'<span class="chip warn">Ожидает оплаты</span>',paid:'<span class="chip ok">Зарегистрирован</span>',refund_requested:'<span class="chip warn">Запрошен возврат</span>',refunded:'<span class="chip neutral">Возврат оформлен</span>',cancelled:'<span class="chip neutral">Отменена</span>',blocked:'<span class="chip full">Отклонена</span>',pending:'<span class="chip warn">Ждёт капитана</span>',reserve:'<span class="chip neutral">Запасной</span>'};
   const p = o.person || {}, f=o.finance;
-  const heatBoard=isRaceEvent(ev)?raceView().heatData:null;
-  const myHeat=heatBoard?.eventId===ev.id?Object.values(heatBoard.days||{}).flat().find(x=>Array.isArray(x.myIds)&&x.myIds.includes(o.id)):null;
-  const heatInfo=isRaceEvent(ev)&&["new","paid"].includes(o.status)?myHeat?
-    `<div class="card kv small" style="margin:8px 0"><dt>Дата старта</dt><dd>${esc(dShort(myHeat.day))}</dd><dt>Время захода</dt><dd><b class="mono">${esc(myHeat.start)}</b></dd><dt>Номер захода</dt><dd>${myHeat.wave}</dd><dt>Дорожка</dt><dd>${myHeat.lane}${myHeat.size>1?"–"+(myHeat.lane+myHeat.size-1):""}</dd><dt>Стартовый номер</dt><dd><b class="mono">${esc(myHeat.number)}</b></dd></div>`:
-    `<div class="rule small">Заходы ещё не опубликованы. После публикации здесь появятся дата, время и стартовый номер.</div>`:"";
+  const myHeat=o.raceHeat;
+  const heatInfo=isRaceEvent(ev)&&["new","paid"].includes(o.status)?myHeat?.state==="assigned"?
+    `<dl class="card kv small" style="margin:8px 0"><dt>Дата старта</dt><dd>${esc(dShort(myHeat.day))}</dd><dt>Время захода</dt><dd><b class="mono">${esc(myHeat.start)}</b></dd><dt>Номер захода</dt><dd>${myHeat.wave}</dd><dt>Дорожка</dt><dd>${myHeat.lane}</dd><dt>Стартовый номер</dt><dd><b class="mono">${esc(myHeat.number)}</b></dd></dl>`:
+    `<div class="rule small">${myHeat?.state==="unassigned"?"Расписание опубликовано. Для этой заявки заход пока не назначен.":"Время захода и стартовый номер появятся здесь после публикации."}</div>`:"";
   const panel = S.p.refund===o.id ? `<div class="panel stack"><div>Ваша регистрация будет отменена. Если стартовый взнос был оплачен, вопрос возврата денежных средств будет рассмотрен организатором в соответствии с условиями соревнований.</div><div class="row wrap"><button class="btn sm" data-refund-ok="${o.id}">Подтвердить отмену</button><button class="btn sm ghost" data-refund-no>Назад</button></div></div>` : "";
   const scoring = scoreTargets().some(t=>t.o.id===o.id);
   return `<div class="order"><div class="hd"><span class="small">${ev.date?dateRange(ev):""} · ${ev.format==="online"?"Онлайн":"Очный"}</span>${ev.status==="ended"?statusChip("ended"):ev.status==="live"?statusChip("live"):""}${ev.status==="ended"&&o.status==="paid"?"":stMap[o.status]||""}</div>
@@ -5010,6 +5014,17 @@ document.addEventListener("click", e=>{
     if(!payment.paid&&!payment.unpaid)return toast("Выберите хотя бы один вариант");
     return raceHeatsAction(ds.raceFormHeats,{action:"configure",payment});
   }
+  if(ds.racePublishReady!==undefined){
+    if(!canManageRaceHeats(S.lb.ev))return;
+    const ev=EVENTS.find(e=>e.id===S.lb.ev),board=raceView().heatData;
+    if(!ev||board?.eventId!==ev.id)return;
+    const ready=heatReadyDays([...new Set([ev.date,ev.dateEnd||ev.date])],board);
+    const choice=document.getElementById("racePublishDayChoice")?.value||"all";
+    const days=choice==="all"?ready:ready.filter(day=>day===choice);
+    if(!days.length||days.some(day=>!board.published?.[day])&&!heatPaymentIsApplied())return;
+    if(!window.confirm("Опубликовать заходы на "+days.map(dShort).join(" и ")+"? Даты, время, дорожки и стартовые номера появятся в личных кабинетах."))return;
+    return raceHeatsAction(ev.id,{action:"publishReady",days,revision:board.revision});
+  }
   if(ds.raceOrder){
     if(!canManageRaceHeats(S.lb.ev))return;
     const R=raceView(),ev=EVENTS.find(x=>x.id===S.lb.ev),a=R.heatData?.order?.slice();
@@ -5222,15 +5237,6 @@ document.addEventListener("click", e=>{
 function keepForm(){ const f=S.reg.f; const g=id=>document.getElementById(id); if(g("rSize")) f.size=g("rSize").value; if(g("rAff")) f.aff=g("rAff").value.trim(); ["c1","c2","c3","c4","c5"].forEach(k=>{ if(g(k)) f[k]=g(k).checked; }); }
 document.addEventListener("keydown", e=>{ if (e.key==="Enter" && e.target.dataset && e.target.dataset.rsreg){ e.preventDefault(); adm.rsNext=true; e.target.blur(); } });
 document.addEventListener("change", e=>{
-  if(e.target.dataset?.racePubDay!==undefined){
-    const ev=EVENTS.find(x=>x.id===S.lb.ev);
-    if(!ev||!canManageRaceHeats(ev.id)){e.target.checked=false;return;}
-    const days=[...new Set([ev.date,ev.dateEnd||ev.date])],day=days[Number(e.target.dataset.racePubDay)];
-    if(!day||!e.target.checked)return;
-    if(!heatPaymentIsApplied()){e.target.checked=false;return;}
-    if(!window.confirm("Опубликовать заходы "+day+"? Атлеты увидят время, дорожку и стартовый номер.")){e.target.checked=false;return;}
-    return raceHeatsAction(ev.id,{action:"publish",day,full:false});
-  }
   const id = e.target.id;
   if (id==="rsDiv"){ adm.rs.div=e.target.value; adm.rs.w=""; return render(); }
   if (e.target.dataset && e.target.dataset.rsreg){ const t=e.target, wid=t.dataset.rsw, col=[...document.querySelectorAll(`[data-rsw="${wid}"]`)], idx=col.indexOf(t), nextReg=col[idx+1]&&col[idx+1].dataset.rsreg, go=adm.rsNext;
