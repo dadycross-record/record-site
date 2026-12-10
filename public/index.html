@@ -1517,6 +1517,29 @@ function heatTimingPanel(H,divs,day,di,published){
   (published?'<div class="muted small">Для опубликованного дня новые настройки вступят в силу при полном перерасчёте и повторной публикации.</div>':'')+
   '<div><button class="btn sm" data-heat-timing-save="'+di+'">Сохранить настройки заходов</button></div></div></details>';
 }
+function exportRaceHeats(ev,board,days,allDays){
+ const divs=new Map(ev.divisions.map(d=>[d.id,d]));
+ const data=[allDays?["Дата","Время","Заход","Дорожка","Номер","Участник / команда","Категория","Состав команды","Конец паузы"]:
+  ["Номер","Участник / команда","Категория","Время","Заход","Дорожка"]];
+ for(const day of days){
+  const entries=(board.days[day]||[]).map(row=>({...row,category:raceDivTitle(divs.get(row.divId))}));
+  for(const pause of board.breaks?.[day]||[]){
+   entries.push({name:"Пауза",start:pause.start,end:pause.end,category:raceDivTitle(divs.get(pause.afterDiv))});
+  }
+  entries.sort((a,b)=>a.start.localeCompare(b.start)||(a.wave||0)-(b.wave||0)||(a.lane||0)-(b.lane||0));
+  for(const row of entries){
+   if(allDays){
+    const members=(row.persons||[]).map(({person})=>[person?.last,person?.first].filter(Boolean).join(" ")).filter(Boolean);
+    data.push([day,row.start,row.wave,row.lane,row.number,row.name,row.category,members.join(", "),row.end]);
+   }else{
+    data.push([row.number,row.name,row.category,row.end?row.start+"–"+row.end:row.start,row.wave,row.lane]);
+   }
+  }
+ }
+ return downloadXlsx(allDays?"record-race-all-heats.xlsx":"record-race-"+days[0]+".xlsx",[
+  {name:allDays?"Все заходы":"Заходы",rows:data,cols:allDays?[14,12,10,10,16,35,32,42,16]:[16,35,32,12,12,12]}
+ ]);
+}
 function raceHeatsScreen(ev,head){
  const R=raceView(),owner=canManageRaceHeats(ev.id),H=R.heatData&&R.heatData.eventId===ev.id?R.heatData:null;
  if(S.p.manageHeats&&!owner)head+='<div class="card stack" style="margin-top:12px"><div class="muted small">'+
@@ -1526,7 +1549,9 @@ function raceHeatsScreen(ev,head){
   after:()=>{if(!R.heatLoading&&!R.heatError)raceHeatsLoad(ev.id);}};
  const divs=new Map(ev.divisions.map(d=>[d.id,d]));
  const days=[...new Set([ev.date,ev.dateEnd||ev.date])];
- const header='<div class="row wrap" style="margin:12px 0"><b class="sp">Расписание заходов</b><button class="btn sm ghost" data-race-heats-refresh="'+esc(ev.id)+'">Обновить</button></div>';
+ const header='<div class="row wrap" style="margin:12px 0"><b class="sp">Расписание заходов</b>'+
+  (Object.values(H.days||{}).some(rows=>rows.length)?'<button class="btn sm" data-heat-export="all">Скачать все заходы в Excel</button>':'')+
+  '<button class="btn sm ghost" data-race-heats-refresh="'+esc(ev.id)+'">Обновить</button></div>';
  let controls='';
  if(owner){
   const payment=H.payment||allHeatPayments;
@@ -5028,15 +5053,11 @@ document.addEventListener("click", e=>{
     return raceHeatsAction(ev.id,{action:"publish",day,full:mode==="full"});
   }
   if(ds.heatExport!==undefined){
-    const ev=EVENTS.find(x=>x.id===S.lb.ev),day=[...new Set([ev.date,ev.dateEnd||ev.date])][Number(ds.heatExport)],board=raceView().heatData,rows=board?.days?.[day]||[];
-    const pauses=new Map((board?.breaks?.[day]||[]).map(p=>[p.beforeWave,p]));
-    const data=[["Номер","Участник / команда","Категория","Время","Заход","Дорожка"]];
-    for(const x of rows){
-     const pause=pauses.get(x.wave);
-     if(pause){data.push(["","Пауза",raceDivTitle(ev.divisions.find(d=>d.id===pause.afterDiv)),pause.start+"–"+pause.end,"",""]);pauses.delete(x.wave);}
-     data.push([x.number,x.name,raceDivTitle(ev.divisions.find(d=>d.id===x.divId)),x.start,x.wave,x.lane]);
-    }
-    return downloadXlsx("record-race-"+day+".xlsx",[{name:"Заходы",rows:data,cols:[16,35,32,12,12,12]}]);
+    const ev=EVENTS.find(x=>x.id===S.lb.ev),board=raceView().heatData,all=ds.heatExport==="all";
+    if(!ev||board?.eventId!==ev.id)return;
+    const days=all?Object.keys(board.days).sort():[[...new Set([ev.date,ev.dateEnd||ev.date])][Number(ds.heatExport)]];
+    if(!days.some(day=>board.days[day]?.length))return;
+    return exportRaceHeats(ev,board,days,all);
   }
   if(ds.raceMove){
     if(!canManageRaceHeats(S.lb.ev))return;
