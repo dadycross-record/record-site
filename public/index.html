@@ -1550,13 +1550,15 @@ function exportRaceTiming(ev,day,rows){
  const data=[["номер","Имя","Категория"]];
  for(const row of rows){
   const suffix=String(row.number??"").match(/(?:^|-)([0-9]+)$/);
-  const number=Number(suffix?.[1]);
-  if(!Number.isSafeInteger(number)||number<1)return toast("Проверьте стартовые номера в заходах выбранного дня");
-  if(numbers.has(number))return toast("В выбранном дне повторяется стартовый номер "+number);
-  numbers.add(number);
-  data.push([number,row.timingName||row.name,raceDivTitle(divs.get(row.divId))]);
+  const bib=Number(suffix?.[1]),time=/^([01][0-9]|2[0-3]):([0-5][0-9])$/.exec(row.start||"");
+  if(!Number.isSafeInteger(bib)||bib<1)return toast("Проверьте стартовые номера в заходах выбранного дня");
+  if(!time)return toast("Проверьте время старта для номера "+row.number);
+  if(numbers.has(bib))return toast("В выбранном дне повторяется стартовый номер "+bib);
+  numbers.add(bib);
+  const timingNumber=time[1]+time[2]+suffix[1]; // Text keeps leading zeroes in morning starts.
+  data.push([timingNumber,row.timingName||row.name,raceDivTitle(divs.get(row.divId))]);
  }
- return downloadXlsx("record-race-timing-"+day+".xlsx",[{name:"Хронометраж",rows:data,cols:[12,35,38]}]);
+ return downloadXlsx("record-race-timing-"+day+".xlsx",[{name:"Хронометраж",rows:data,cols:[16,35,38]}]);
 }
 const heatReadyDays=(days,board)=>days.filter(day=>board.published?.[day]?board.pendingDays?.includes(day):board.days?.[day]?.length);
 function raceHeatsScreen(ev,head,publishedOnly=false){
