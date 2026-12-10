@@ -1442,21 +1442,26 @@ function renderHeatUpdate(){
  }
  window.scrollTo(x,y);
 }
-async function raceHeatsLoad(eventId,force){
+const publicHeatsPage=()=>S.route==="event"&&S.p.ev===RACE_EVENT_ID&&S.p.t==="heats";
+function heatScreenState(publishedOnly){
  const R=raceView();
+ return publishedOnly?(R.publicHeats??={}):R;
+}
+async function raceHeatsLoad(eventId,force,publishedOnly=false){
+ const R=heatScreenState(publishedOnly);
+ const onScreen=()=>publishedOnly?publicHeatsPage():S.route==="leaderboard"&&S.lb.ev===eventId&&R.mode==="heats";
  if(R.heatLoading)return;
  if(!force&&R.heatData&&R.heatData.eventId===eventId)return;
  R.heatLoading=true;R.heatError="";
  try{
-  R.heatData=await api("GET","/api/race/heats/"+encodeURIComponent(eventId));
+  R.heatData=await api("GET","/api/race/heats/"+encodeURIComponent(eventId)+(publishedOnly?"?view=public":""));
   R.heatLoading=false;
-  if(S.route==="leaderboard"&&S.lb.ev===eventId&&R.mode==="heats")renderHeatUpdate();
-  else if(S.route==="orders")render();
+  if(onScreen())renderHeatUpdate();
   return true;
  }catch(err){
   R.heatLoading=false;R.heatError=err.message||"Не удалось загрузить заходы";
   if(R.heatData)toast(R.heatError);
-  else if(S.route==="leaderboard"||S.route==="orders")render();
+  else if(onScreen())render();
   return false;
  }
 }
@@ -1470,7 +1475,7 @@ async function raceHeatsAction(ev,payload){
 function filterHeatTable(di){
  const table=document.getElementById("heatTable"+di);if(!table)return;
  const q=(document.querySelector('[data-heat-query="'+di+'"]')?.value||"").trim().toLowerCase().replace(/ё/g,"е");
- const state=raceView();state.heatFilters=state.heatFilters||{};
+ const state=heatScreenState(publicHeatsPage());state.heatFilters=state.heatFilters||{};
  const cat=document.querySelector('[data-heat-category="'+di+'"]')?.value||"",wave=document.querySelector('[data-heat-wave="'+di+'"]')?.value||"";
  state.heatFilters[di]={q:document.querySelector('[data-heat-query="'+di+'"]')?.value||"",cat,wave};
  let count=0;const waves=new Set();
@@ -1541,13 +1546,13 @@ function exportRaceHeats(ev,board,days,allDays){
  ]);
 }
 const heatReadyDays=(days,board)=>days.filter(day=>board.published?.[day]?board.pendingDays?.includes(day):board.days?.[day]?.length);
-function raceHeatsScreen(ev,head){
- const R=raceView(),owner=canManageRaceHeats(ev.id),H=R.heatData&&R.heatData.eventId===ev.id?R.heatData:null;
- if(S.p.manageHeats&&!owner)head+='<div class="card stack" style="margin-top:12px"><div class="muted small">'+
+function raceHeatsScreen(ev,head,publishedOnly=false){
+ const R=heatScreenState(publishedOnly),owner=!publishedOnly&&canManageRaceHeats(ev.id),H=R.heatData&&R.heatData.eventId===ev.id?R.heatData:null;
+ if(!publishedOnly&&S.p.manageHeats&&!owner)head+='<div class="card stack" style="margin-top:12px"><div class="muted small">'+
   (USER?'Управление заходами доступно организатору и главному судье этого старта.':'Войдите под аккаунтом организатора или главного судьи, чтобы сформировать заходы.')+
   '</div>'+(!USER?'<button class="btn sm" data-race-heats-login>Войти</button>':'')+'</div>';
  if(!H)return {title:null,html:head+'<div class="card stack" style="margin-top:12px"><b>Заходы по времени</b><div class="muted">'+esc(R.heatError||"Загружаю актуальные заходы…")+'</div><button class="btn sm" data-race-heats-refresh="'+esc(ev.id)+'">Обновить</button></div>',
-  after:()=>{if(!R.heatLoading&&!R.heatError)raceHeatsLoad(ev.id);}};
+  after:()=>{if(!R.heatLoading&&!R.heatError)raceHeatsLoad(ev.id,false,publishedOnly);}};
  const divs=new Map(ev.divisions.map(d=>[d.id,d]));
  const days=[...new Set([ev.date,ev.dateEnd||ev.date])];
  const header='<div class="row wrap" style="margin:12px 0"><b class="sp">Расписание заходов</b>'+
@@ -1579,6 +1584,7 @@ function raceHeatsScreen(ev,head){
  let body='';
  for(let di=0;di<days.length;di++){
   const day=days[di],pub=!!H.published?.[day],rows=H.days?.[day]||[],waves=[...new Set(rows.map(r=>r.wave))].sort((a,b)=>a-b);
+  if(publishedOnly&&!pub)continue;
   const time=H.start?.[day]||"09:00";
   const maxWave=H.maxWave?.[day]||144;
   const pauses=new Map((H.breaks?.[day]||[]).map(p=>[p.beforeWave,p]));
@@ -1920,6 +1926,10 @@ event(){
   const ev = EVENTS.find(e=>e.id===S.p.ev);
   if (!ev) return {title:"Старт", html:'<div class="empty">Старт не найден</div>'};
   const secs = evSections(ev).filter(x=>x.on);
+  if(isRaceEvent(ev)&&isPub(ev)){
+    const schedule=secs.findIndex(x=>x.k==="schedule"),tasks=secs.findIndex(x=>x.k==="wods");
+    secs.splice(schedule>=0?schedule+1:tasks>=0?tasks:secs.length,0,{k:"heats",label:"Заходы по времени"});
+  }
   let t = S.p.t; if (!secs.some(x=>x.k===t)) t = (secs[0]||{k:"info"}).k;
   const tabsHtml = secs.map(x=>`<button role="tab" aria-selected="${t===x.k}" data-evt="${x.k}">${esc(x.label)}</button>`).join("");
   const cs = secs.find(x=>x.k===t && x.custom);
@@ -1938,7 +1948,6 @@ event(){
         ${ev.submitTo?`<dt>Сдача результатов</dt><dd>до ${dHuman(ev.submitTo)}, 23:59</dd>`:""}
       </dl>
     </div>
-    ${isRaceEvent(ev)?`<div class="card" style="border-left:3px solid var(--accent);margin-top:12px"><b>Время старта</b><p class="small" style="margin:8px 0 0">Точное время стартов волн сообщается каждому участнику индивидуально после окончания регистрации.</p><div class="muted small" style="margin-top:6px">После публикации заходов дата, время, номер захода и стартовый номер будут доступны в разделе «Мои старты».</div></div>`:""}
     ${finderLinks(ev)}
     ${evQuick(ev, secs)}
     ${evCount(ev)}
@@ -1965,7 +1974,7 @@ event(){
     body = !ev.schedule.length ? '<div class="empty">Расписание пока не опубликовано</div>'
       : multi ? days.map(d=>{ const its=ev.schedule.filter(s=>(s[3]||days[0])===d).sort((a,b)=>a[0].localeCompare(b[0])); return `<h2 class="sec">${dayLabel(ev,d)}</h2><div class="card timeline">${its.map(item).join("") || '<div class="muted small" style="padding:10px 0">Программа дня уточняется</div>'}</div>`; }).join("")
       : `<div class="card timeline">${ev.schedule.map(item).join("")}</div>`;
-    if (isRaceEvent(ev)) body += '<div class="card" style="margin-top:12px;border-left:3px solid var(--accent)"><b>Персональные заходы</b><div class="small" style="margin-top:8px">Точное время стартов волн сообщается каждому участнику индивидуально после окончания регистрации.</div><div class="muted small" style="margin-top:6px">После публикации сведения появятся в разделе «Мои старты».</div></div>';
+    if(isRaceEvent(ev)&&isPub(ev))body+='<button class="btn sm" style="margin-top:12px" data-evt="heats">Посмотреть заходы по времени</button>';
     else if (ev.format==="onsite" && ev.status==="open") body += '<div class="rule" style="margin-top:12px">Заходы по потокам и дорожки публикуются за 5 дней до старта. Здесь появится поиск по своему имени.</div>';
   }
   if (t==="wods" && ev.permanent){
@@ -1988,11 +1997,14 @@ event(){
       : multi ? days.map(d=>{ const ws=ev.workouts.filter(w=>(w.day||days[0])===d); return ws.length ? `<h2 class="sec">${dayLabel(ev,d)}</h2><div class="stack">${ws.map(card).join("")}</div>` : ""; }).join("")
       : wodGroups(ev).map(g=>`${g.title?`<h2 class="sec">${esc(g.title)}</h2>`:""}<div class="stack">${g.ws.map(card).join("")}</div>`).join(""));
   }
+  if(t==="heats")S.p.t=t;
+  const heats=t==="heats"?raceHeatsScreen(ev,"",true):null;
+  if(heats)body=heats.html;
   const canReg = registrationIsOpen(ev);
   const selfCanReg = ev.divisions.some(d=>{ const w=S.who; S.who="me"; const ok=!eligibility(ev,d); S.who=w; return ok; });
   const childCanReg = ME.kids.some(k=>ev.divisions.some(d=>{ const w=S.who; S.who=k.id; const ok=!eligibility(ev,d); S.who=w; return ok; }));
   return {title:ev.name, html:`<div class="row" style="margin-bottom:12px">${eventStatusChip(ev)}</div><div class="tabs" role="tablist">${tabsHtml}</div><div style="margin-top:14px">${body}</div>
-   <div class="sticky-cta" style="bottom:64px">${ev.status==="ended"?`<button class="btn block" data-lbev="${esc(ev.id)}">Открыть лидерборд</button>`:hasReg(ev.id)&&canReg&&childCanReg&&!selfCanReg?`<div class="grid2"><button class="btn dark" data-go="orders">Мои старты</button><button class="btn" data-go="divisions" data-ev="${ev.id}">Записать ребёнка</button></div>`:hasReg(ev.id)&&!(canReg&&selfCanReg)?`<button class="btn block dark" data-go="orders">Вы зарегистрированы · Мои старты</button>`:hasReg(ev.id)&&canReg?`<div class="grid2"><button class="btn dark" data-go="orders">Мои старты</button><button class="btn" data-go="divisions" data-ev="${ev.id}">Ещё категория</button></div>`:canReg?`<button class="btn block" data-go="divisions" data-ev="${ev.id}">Зарегистрироваться</button>`:`<button class="btn block" disabled>${ev.status==="draft"?"Черновик — участники его не видят":"Регистрация закрыта"}</button>`}</div><div style="height:70px"></div>`, after:()=>{ const b=document.querySelector('#view .tabs [aria-selected="true"]'); if (b && b.parentElement) b.parentElement.scrollLeft = b.offsetLeft - 8; }};
+   ${heats?"":`<div class="sticky-cta" style="bottom:64px">${ev.status==="ended"?`<button class="btn block" data-lbev="${esc(ev.id)}">Открыть лидерборд</button>`:hasReg(ev.id)&&canReg&&childCanReg&&!selfCanReg?`<div class="grid2"><button class="btn dark" data-go="orders">Мои старты</button><button class="btn" data-go="divisions" data-ev="${ev.id}">Записать ребёнка</button></div>`:hasReg(ev.id)&&!(canReg&&selfCanReg)?`<button class="btn block dark" data-go="orders">Вы зарегистрированы · Мои старты</button>`:hasReg(ev.id)&&canReg?`<div class="grid2"><button class="btn dark" data-go="orders">Мои старты</button><button class="btn" data-go="divisions" data-ev="${ev.id}">Ещё категория</button></div>`:canReg?`<button class="btn block" data-go="divisions" data-ev="${ev.id}">Зарегистрироваться</button>`:`<button class="btn block" disabled>${ev.status==="draft"?"Черновик — участники его не видят":"Регистрация закрыта"}</button>`}</div><div style="height:70px"></div>`}`, after:()=>{ const b=document.querySelector('#view .tabs [aria-selected="true"]'); if (b && b.parentElement) b.parentElement.scrollLeft = b.offsetLeft - 8; heats?.after?.(); }};
 },
 divisions(){
   const ev = EVENTS.find(e=>e.id===S.p.ev), type = S.p.type || "ind";
@@ -4570,10 +4582,11 @@ function evQuick(ev, secs){
   const I = {sch:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>', wod:'<path d="M6 7v10M18 7v10M3 9v6M21 9v6M6 12h12"/>', res:'<path d="M4 20h16M6 20V10h4v10M10 20V5h4v15M14 20v-7h4v7"/>', my:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>'};
   const ic = k => `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">${I[k]}</svg>`;
   const mine = ORDERS.some(o=>o.event===ev.id);
-  const btns = [on("schedule")&&!ev.permanent?`<button data-evt="schedule">${ic("sch")}Расписание</button>`:"", on("wods")?`<button data-evt="wods">${ic("wod")}Задания</button>`:"",
+  const btns = [on("schedule")&&!ev.permanent?`<button data-evt="schedule">${ic("sch")}Расписание</button>`:"",on("heats")?`<button data-evt="heats">${ic("my")}Заходы по времени</button>`:"", on("wods")?`<button data-evt="wods">${ic("wod")}Задания</button>`:"",
     ev.status!=="draft"&&ev.status!=="open"||isStaffView()||Object.keys(allResults()).some(k=>k.startsWith(ev.id+":")||k.startsWith(ev.id+"@"))?`<button data-lbev="${ev.id}">${ic("res")}Лидерборд</button>`:"",
     mine?`<button data-tab-go="me" data-sub="orders">${ic("my")}Моя заявка</button>`:""].filter(Boolean);
-  return btns.length ? `<div class="quick" style="grid-template-columns:repeat(${btns.length},1fr);margin-top:12px">${btns.join("")}</div>` : "";
+  const columns=on("heats")?Math.min(btns.length,3):btns.length;
+  return btns.length ? `<div class="quick" style="grid-template-columns:repeat(${columns},minmax(0,1fr));margin-top:12px">${btns.join("")}</div>` : "";
 }
 function crewInvite(ev){
   if (ev.status==="draft" || ev.status==="ended") return "";
@@ -5007,7 +5020,7 @@ document.addEventListener("click", e=>{
   }
   if(ds.raceManage)return openRaceHeats(ds.raceManage);
   if(ds.raceHeatsLogin!==undefined)return needLogin("Войдите, чтобы управлять заходами Гонки Рекорда");
-  if(ds.raceHeatsRefresh){raceHeatsLoad(ds.raceHeatsRefresh,true);return;}
+  if(ds.raceHeatsRefresh){raceHeatsLoad(ds.raceHeatsRefresh,true,publicHeatsPage());return;}
   if(ds.raceFormHeats){
     if(!canManageRaceHeats(ds.raceFormHeats))return;
     const payment=heatPaymentChoice();
@@ -5068,7 +5081,8 @@ document.addEventListener("click", e=>{
     return raceHeatsAction(ev.id,{action:"publish",day,full:mode==="full"});
   }
   if(ds.heatExport!==undefined){
-    const ev=EVENTS.find(x=>x.id===S.lb.ev),board=raceView().heatData,all=ds.heatExport==="all";
+    const publicPage=publicHeatsPage(),eventId=publicPage?S.p.ev:S.lb.ev;
+    const ev=EVENTS.find(x=>x.id===eventId),board=heatScreenState(publicPage).heatData,all=ds.heatExport==="all";
     if(!ev||board?.eventId!==ev.id)return;
     const days=all?Object.keys(board.days).sort():[[...new Set([ev.date,ev.dateEnd||ev.date])][Number(ds.heatExport)]];
     if(!days.some(day=>board.days[day]?.length))return;
@@ -5384,8 +5398,9 @@ function openKidInvite(){ if (!/^#kid=[a-z0-9]+$/.test(location.hash)) return fa
 // Rebuild yearly archives after midnight in Irkutsk, including an already open page.
 setInterval(()=>{const now=new Date(Date.now()+8*3600e3).toISOString().slice(0,10);if(now>TODAY){const rollover=now.slice(0,4)!==TODAY.slice(0,4);TODAY=now;if(rollover&&LOADED)render();}},60000);
 function openRacePost(){
-  if (location.hash!=="#race") return false;
-  const params={ev:RACE_EVENT_ID,t:"info"};
+  const t=location.hash==="#race-start-times"?"heats":location.hash==="#race"?"info":null;
+  if(!t)return false;
+  const params={ev:RACE_EVENT_ID,t};
   if (LOADED) go("event",params);
   else { S.route="event"; S.p=params; }
   return true;
@@ -5405,7 +5420,7 @@ render();
   markMe();
   LOADED = true;
   const heatLink=location.hash==="#race-heats";
-  const fresh = heatLink || location.hash==="#race" || /^#(join|kid)=/.test(location.hash) || S.route==="invite" || S.route==="kidInvite";
+  const fresh = heatLink || ["#race","#race-start-times"].includes(location.hash) || /^#(join|kid)=/.test(location.hash) || S.route==="invite" || S.route==="kidInvite";
   const y = fresh ? null : navRestore();
   try { if(heatLink)openRaceHeats(RACE_EVENT_ID);else render(); } catch(e){ console.error(e); HIST.list=[]; HIST.cur=-1; S.route="club"; S.p={}; S.stack=[]; render(); }
   if (y) setTimeout(()=>window.scrollTo(0, y), 50);

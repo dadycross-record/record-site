@@ -554,7 +554,7 @@ const raceHeatRegistrations = async (ev,q=db.query.bind(db)) =>
 const raceHeatAllowed = async (u,event)=>!!u&&(['owner','admin'].includes(u.role)||(await headJudgeEvents(u)).includes(event));
 // The published snapshot is incrementally extended for new registrants only. Existing
 // wave/time/number allocations remain locked, even if a participant cancels.
-async function raceHeatView(ev,u,{officialOnly=false}={}){
+async function raceHeatView(ev,u,{officialOnly=false,publishedOnly=false}={}){
  return db.tx(async q=>{
   await q('select pg_advisory_xact_lock(hashtext($1))',['race-heats:'+ev.id]);
   const prior=(await q('select plan from race_heat_plans where event_id=$1',[ev.id])).rows[0]?.plan||{};
@@ -574,7 +574,7 @@ async function raceHeatView(ev,u,{officialOnly=false}={}){
      [ev.id,JSON.stringify(cfg),'auto-assignment']);
   }
   if(officialOnly)return board;
-  const canManage=await raceHeatAllowed(u,ev.id);
+  const canManage=!publishedOnly&&await raceHeatAllowed(u,ev.id);
   const result=raceHeats.build(ev,regs,cfg,canManage);
   if(canManage){
     result.pendingDays=[...new Set(Object.values(cfg.pendingMoves).map(a=>a.day))];
@@ -720,7 +720,9 @@ route('GET','/api/admin/race-protocol-file/:id/:reg',async(req,res,u,body,{id,re
 
 route('GET','/api/race/heats/:id',async(req,res,u,body,params)=>{
  const ev=await raceHeatEvent(params.id);
- return raceHeatView(ev,u);
+ const publishedOnly=new URL(req.url,'http://localhost').searchParams.get('view')==='public';
+ if(publishedOnly&&ev.status==='draft')throw new HttpError(404,'Заходы гонки не найдены');
+ return raceHeatView(ev,u,{publishedOnly});
 });
 route('POST','/api/admin/race/heats/:id',async(req,res,u,body,params)=>{
  need(u);
