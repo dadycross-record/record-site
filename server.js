@@ -564,6 +564,7 @@ async function raceHeatView(ev,u){
   for(const [day,rows] of Object.entries(board.days))if(cfg.published[day]){
    for(const row of rows)if(!cfg.assignments[row.key]){
     cfg.assignments[row.key]={day,wave:row.wave,lane:row.lane,number:row.number};
+    cfg.publishedWaves[day]=board.waves[day];
     dirtyPlan=true;
    }
   }
@@ -590,9 +591,11 @@ async function raceHeatView(ev,u){
   }else{
    result.hasUnpublishedChanges=false;
    result.days=Object.fromEntries(Object.entries(result.days).filter(([day])=>cfg.published[day]));
-   delete result.order;delete result.start;delete result.pending;delete result.payment;delete result.publishedPayment;
+   result.breaks=Object.fromEntries(Object.entries(result.breaks).filter(([day])=>cfg.published[day]));
+   for(const key of ['order','start','pending','payment','publishedPayment','rules','publishedRules','maxWave','divisionsByDay','unplacedByDay'])delete result[key];
    result.days=Object.fromEntries(Object.entries(result.days).map(([day,rows])=>[day,rows.map(x=>({name:x.name,divId:x.divId,day:x.day,size:x.size,wave:x.wave,lane:x.lane,start:x.start,number:x.number,team:x.team,myIds:u?x.ids.filter(id=>regs.some(r=>r.id===id&&(String(r.user_id)===String(u.id)||String(r.athlete_user)===String(u.id)))):[]}))]));
   }
+  delete result.waves;
   return result;
  });
 }
@@ -717,6 +720,9 @@ route('POST','/api/admin/race/heats/:id',async(req,res,u,body,params)=>{
     if(cfg.published[body.day])throw bad('Время опубликованного дня меняется только через полный пересчёт');
     cfg.start[body.day]=body.time;
    }
+  }else if(action==='configureTiming'){
+   try{cfg=raceHeats.configureRules(ev,cfg,String(body.day||''),body.rules);}
+   catch(e){throw bad(e.message);}
   }else if(action==='move'){
    try{cfg=raceHeats.move(ev,regs,cfg,String(body.key||''),String(body.day||''),Number(body.wave),Number(body.lane),String(body.swapKey||''));}
    catch(e){throw bad(e.message);}

@@ -80,6 +80,50 @@ test('a category moves as a block, shifting occupied waves only where needed',()
  assert.throws(()=>H.moveDivision(event,rows,draft,day,d,90),/не хватит времени/);
 });
 
+test('day settings control capacity and interval, and add rest only at the selected boundary',()=>{
+ const day=event.date,child=event.divisions[0].id;
+ const cfg=H.settingsFor(event,{});
+ H.configureRules(event,cfg,day,{individual:2,team:3,interval:7,rests:{[child]:15}});
+ const plan=H.build(event,rows,cfg);
+ const starts=[...new Set(plan.days[day].map(x=>x.start))];
+ assert.deepEqual(starts,['09:00','09:22','09:29','09:36','09:43']);
+ assert.deepEqual(plan.breaks[day],[{afterDiv:child,beforeWave:2,minutes:15,start:'09:07',end:'09:22'}]);
+ assert.equal(plan.days[event.dateEnd][0].start,'09:00');
+ assert.equal(plan.days[day][1].laneCapacity,2);
+ assert.throws(()=>H.configureRules(event,cfg,day,{individual:2,team:3,interval:7,rests:{'race26-pair-f':10}}),/Проверьте/);
+});
+
+test('published breaks and times survive cancellations, late applications and edits to draft settings',()=>{
+ const day=event.date,child=event.divisions[0].id;
+ const cfg=H.settingsFor(event,{});
+ H.configureRules(event,cfg,day,{individual:1,team:2,interval:7,rests:{[child]:15}});
+ const published=H.publish(event,rows,cfg,day);
+ const initial=H.build(event,rows,published);
+ H.configureRules(event,published,day,{individual:3,team:2,interval:12,rests:{[child]:0}});
+ const changed=rows.map(reg=>reg.id==='8'?{...reg,status:'cancelled'}:reg);
+ changed.push(r('11',child));
+ const next=H.build(event,changed,published);
+ assert.deepEqual(next.days[day].filter(x=>x.divId!==child),initial.days[day].filter(x=>x.divId!==child));
+ assert.equal(next.days[day].find(x=>x.key==='reg:11').start,'09:00');
+ assert.deepEqual(next.breaks[day],initial.breaks[day]);
+ const late=H.build(event,[...rows,r('11',child)],published);
+ assert.equal(late.days[day].find(x=>x.key==='reg:11').start,'10:11');
+ assert.equal(late.days[day].find(x=>x.key==='reg:1').start,'09:22');
+ const updated=H.publish(event,rows,published,day,true);
+ assert.deepEqual(H.build(event,rows,updated).breaks[day],[]);
+ assert.equal(H.build(event,rows,updated).days[day].find(x=>x.key==='reg:1').start,'09:12');
+});
+
+test('a rest that pushes a category past midnight prevents publication',()=>{
+ const day=event.date;
+ const cfg=H.settingsFor(event,{start:{[day]:'23:35'}});
+ H.configureRules(event,cfg,day,{individual:6,team:3,interval:10,rests:{'race26-k8-f':20}});
+ const plan=H.build(event,rows,cfg);
+ assert.equal(plan.days[day].length,1);
+ assert.equal(plan.unplacedByDay[day],7);
+ assert.throws(()=>H.publish(event,rows,cfg,day),/не хватило времени/);
+});
+
 test('payment selection rebuilds heats and classifies a mixed team as unpaid',()=>{
  const [paid,unpaid,both]=[{paid:true,unpaid:false},{paid:false,unpaid:true},{paid:true,unpaid:true}];
  const regs=[
