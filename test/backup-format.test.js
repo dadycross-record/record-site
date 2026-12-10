@@ -22,7 +22,7 @@ test('v3 backups must contain the team messages table', () => {
   assert.throws(() => backup.validate(incomplete), /team_messages/);
 });
 
-test('new snapshots include team messages in v3 format', async () => {
+test('new snapshots include team messages and the finance ledger in v4 format', async () => {
   const db = { async tx(callback) {
     return callback(async (sql, params) => {
       if (/^SET TRANSACTION /.test(sql)) return { rows: [] };
@@ -33,7 +33,10 @@ test('new snapshots include team messages in v3 format', async () => {
     });
   }};
   const snapshot = await backup.snapshot(db);
-  assert.equal(snapshot.version, 3);
+  assert.equal(snapshot.version, 4);
   assert.equal(snapshot.tables.team_messages[0].body, 'hello');
+  assert.deepEqual(snapshot.tables.financial_operations, []);
   assert.doesNotThrow(() => backup.validate(snapshot));
+  delete snapshot.tables.financial_operations;
+  assert.throws(() => backup.validate(snapshot), /финансового журнала/);
 });

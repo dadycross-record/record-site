@@ -55,6 +55,12 @@ test('PRO and standard divisions cannot mix; result requires accepted state',()=
  assert.equal(r.divisions.find(x=>x.id==='race26-ind-f').entries[0].seconds,300);
  assert.equal(r.divisions.find(x=>x.id==='race26-ind-fpro').entries[0].seconds,null);
 });
+test('cancellation removes an unstarted athlete and preserves an accepted finish',()=>{
+ const d='race26-ind-f';
+ const regs=[reg('finish',d,'1980-01-01',{status:'cancelled'}),reg('withdraw',d,'1986-01-01',{status:'cancelled'})];
+ const board=raceBoard(event,regs,[sc('finish',d,420)]).divisions.find(x=>x.id===d);
+ assert.deepEqual(board.entries.map(e=>[e.publicId[0],e.seconds]),[['Pfinish',420]]);
+});
 test('pair age is average; incomplete pair is not ranked or counted in quorum',()=>{
  const d='race26-pair-m';
  const rr=[reg('a',d,'1986-01-01',{team:'A'}),reg('b',d,'1996-01-01',{team:'A'}),reg('c',d,'1980-01-01',{team:'B'})];

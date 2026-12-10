@@ -843,6 +843,21 @@ h2.ch{font-family:var(--f-display);font-weight:800;font-size:clamp(24px,7vw,40px
   .sticky-cta .btn{min-width:0;height:auto;min-height:44px;white-space:normal;padding:8px;font-size:12px;line-height:1.2}
 }
 
+
+.finance-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:8px}.finance-metrics .card{padding:10px 12px}
+.finance-tools{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:8px}
+.finance-table{overflow:auto;max-height:70vh}.finance-table table{border-collapse:collapse;width:100%;font-size:13px}
+.finance-table :is(th,td){padding:8px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top}
+.finance-table td:first-child{min-width:145px}.finance-table thead th{position:sticky;top:0;background:var(--surface);z-index:1}
+.finance-row-actions{display:flex;flex-wrap:wrap;gap:4px;min-width:112px}
+#financeEntry{scroll-margin-top:85px}
+@media(max-width:767px){
+ .finance-tools{grid-template-columns:1fr}.finance-table{overflow:visible;max-height:none}.finance-table thead{display:none}
+ .finance-table :is(table,tbody){display:block;width:100%}.finance-table tr{display:block;border:1px solid var(--line);border-radius:var(--r);margin-bottom:8px;padding:8px}
+ .finance-table td[data-label]{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:6px;padding:4px;border:0;overflow-wrap:anywhere}
+ .finance-table td[data-label]::before{content:attr(data-label);color:var(--muted)}
+ .finance-table td:first-child{font-weight:750}.finance-row-actions{border-bottom:0!important}
+}
 </style>
 
 </head>
@@ -875,6 +890,7 @@ h2.ch{font-family:var(--f-display);font-weight:800;font-size:clamp(24px,7vw,40px
 
 <script src="/js/clubs.js?v=1"></script>
 <script src="/js/operations.js?v=1"></script>
+<script src="/js/finance.js?v=1"></script>
 <script>
 const HERO = "/img/hero.jpg";
 const LOGO = '<svg class="logo" viewBox="0 0 224.11 31.72" role="img" aria-label="Record"><path fill="currentColor" fill-rule="evenodd" d="M 188.55 0.06 L 188.55 31.67 L 206.13 31.67 C 210.79 31.67 216 30.87 219.61 27.69 C 223.05 24.67 224.11 20.29 224.11 15.86 C 224.11 11.43 223.04 7.07 219.61 4.05 C 216 0.86 210.79 0.06 206.13 0.06 Z M 174.64 31.72 L 186.02 31.72 L 176.11 18.7 C 181.46 18.62 185.82 15.11 185.86 9.49 C 185.9 3.36 180.76 0 175.07 0 C 166.58 0 158.09 0 149.6 0 L 149.6 31.72 L 159.34 31.72 L 159.34 18.73 L 164.75 18.73 Z M 171.46 12.62 L 159.34 12.62 L 159.34 6.13 L 171.46 6.13 C 175.01 6.13 176.15 7.82 176.14 9.45 C 176.12 11.07 174.97 12.62 171.46 12.62 Z M 25.04 31.72 L 36.42 31.72 L 26.51 18.7 C 31.86 18.62 36.22 15.11 36.26 9.49 C 36.3 3.36 31.16 0 25.48 0 C 16.98 0 8.49 0 0 0 L 0 31.72 L 9.75 31.72 L 9.75 18.73 L 15.15 18.73 Z M 21.86 12.62 L 9.75 12.62 L 9.75 6.13 L 21.86 6.13 C 25.41 6.13 26.55 7.82 26.54 9.45 C 26.53 11.07 25.38 12.62 21.86 12.62 Z M 70.25 6.19 L 70.25 0.06 L 55.96 0.06 C 51.23 0.06 45.89 0.85 42.18 4.04 C 38.7 7.05 37.59 11.39 37.59 15.86 C 37.59 20.33 38.69 24.68 42.18 27.69 C 45.89 30.88 51.23 31.67 55.96 31.67 L 70.25 31.67 L 70.25 25.47 L 57.27 25.47 C 54.95 25.47 51.82 25.21 49.92 23.73 C 48.39 22.53 47.63 20.91 47.53 18.97 L 47.52 18.7 L 70.25 18.7 L 70.25 12.62 L 47.49 12.62 L 47.53 12.33 C 47.77 10.44 48.57 8.81 50.16 7.71 C 52.04 6.41 55.04 6.19 57.27 6.19 Z M 105.47 6.32 L 105.47 0.06 L 90.8 0.06 C 86.15 0.06 80.94 0.86 77.33 4.05 C 73.9 7.07 72.83 11.43 72.83 15.86 C 72.83 20.29 73.89 24.67 77.33 27.69 C 80.95 30.88 86.15 31.67 90.8 31.67 L 105.47 31.67 L 105.47 25.4 L 93.36 25.4 C 90.64 25.4 87.23 25.04 85.1 23.16 C 83.05 21.36 82.54 18.46 82.54 15.86 C 82.54 13.24 83.07 10.37 85.15 8.57 C 87.3 6.7 90.7 6.32 93.43 6.32 Z M 146.82 15.86 C 146.82 13.44 146.46 10.98 145.45 8.76 C 144.55 6.8 143.25 5.16 141.53 3.87 C 139.68 2.48 137.52 1.57 135.28 1 C 132.55 0.3 129.68 0.06 126.86 0.06 C 124.05 0.06 121.18 0.3 118.45 1 C 116.21 1.57 114.06 2.47 112.21 3.87 C 110.49 5.16 109.19 6.81 108.29 8.77 C 107.27 10.98 106.91 13.44 106.91 15.86 C 106.91 18.28 107.27 20.75 108.29 22.96 C 109.19 24.92 110.49 26.56 112.21 27.86 C 114.05 29.25 116.21 30.15 118.45 30.72 C 121.18 31.42 124.05 31.67 126.86 31.67 C 129.68 31.67 132.55 31.42 135.28 30.72 C 137.52 30.15 139.68 29.25 141.53 27.86 C 143.25 26.56 144.55 24.92 145.45 22.96 C 146.46 20.75 146.82 18.28 146.82 15.86 Z M 126.86 25.4 C 120.43 25.4 116.65 22.5 116.65 15.86 C 116.65 9.22 120.43 6.32 126.86 6.32 C 133.29 6.32 137.07 9.22 137.07 15.86 C 137.07 22.5 133.3 25.4 126.86 25.4 Z M 198.3 6.32 L 203.52 6.32 C 206.3 6.32 209.68 6.71 211.91 8.56 C 214.05 10.34 214.62 13.2 214.62 15.86 C 214.62 18.5 214.07 21.38 211.95 23.16 C 209.75 25.02 206.34 25.4 203.58 25.4 L 198.3 25.4 Z M 198.3 6.32"/></svg>';
@@ -1050,7 +1066,7 @@ let PROMOS = [];
 /* server session */
 let USER = null, MAIL_READY = true, LOADED = false, LOAD_ERR = "";
 let ADM = {REGS:[], PENDING:[], SCORES:[], CREW:[], CREW_CFG:{}};
-const ACTIVE_ST = ["new","paid","refund_requested"];
+const ACTIVE_ST = ["new","paid"];
 let MYSCORES = [];
 let SITE = {leagueSeeded:true, hero:null, contacts:{phone:"",email:"",vk:"",tg:"",wa:""}, gallery:[]};
 let SCORES = {};
@@ -1490,6 +1506,7 @@ function raceHeatsScreen(ev,head){
            '<div class="muted tiny">Отметь галочку выше, чтобы опубликовать заходы этого дня.</div>')+
      '<div class="muted tiny">'+(pub?'Опубликованный состав · '+heatPaymentLabel(H.publishedPayment?.[day]||allHeatPayments)+'. Полный перерасчёт применит выбор из блока «Заявки для заходов».':'Этот список видишь только ты. При новых регистрациях черновик пересчитывается автоматически.')+'</div>';
   }
+  if(owner&&H.vacancies?.[day]?.length)body+='<div class="muted small">Свободные места · '+H.vacancies[day].map(v=>'заход '+v.wave+', дорожка '+v.lane).join(' · ')+'</div>';
   if(!rows.length)body+='<div class="muted small">Пока нет готовых регистраций'+(owner?' для черновика.':' или опубликованных заходов.')+'</div>';
   if(rows.length){
    const opts=(items)=>items.map(([v,t])=>'<option value="'+esc(v)+'">'+esc(t)+'</option>').join("");
@@ -2481,20 +2498,20 @@ function orderLeaderboard(o){
 function orderCard(o){
   const ev = EVENTS.find(e=>e.id===o.event) || {name:"Старт удалён",divisions:[],format:"onsite",status:"ended",date:o.date}, d = ev.divisions.find(x=>x.id===o.div) || {name:""};
   const stMap = {new:'<span class="chip warn">Ожидает оплаты</span>',paid:'<span class="chip ok">Зарегистрирован</span>',refund_requested:'<span class="chip warn">Запрошен возврат</span>',refunded:'<span class="chip neutral">Возврат оформлен</span>',cancelled:'<span class="chip neutral">Отменена</span>',blocked:'<span class="chip full">Отклонена</span>',pending:'<span class="chip warn">Ждёт капитана</span>',reserve:'<span class="chip neutral">Запасной</span>'};
-  const pct = refundPct(ev), p = o.person || {};
+  const p = o.person || {}, f=o.finance;
   const heatBoard=isRaceEvent(ev)?raceView().heatData:null;
   const myHeat=heatBoard?.eventId===ev.id?Object.values(heatBoard.days||{}).flat().find(x=>Array.isArray(x.myIds)&&x.myIds.includes(o.id)):null;
-  const heatInfo=isRaceEvent(ev)&&["new","paid","refund_requested"].includes(o.status)?myHeat?
+  const heatInfo=isRaceEvent(ev)&&["new","paid"].includes(o.status)?myHeat?
     `<div class="card kv small" style="margin:8px 0"><dt>Дата старта</dt><dd>${esc(dShort(myHeat.day))}</dd><dt>Время захода</dt><dd><b class="mono">${esc(myHeat.start)}</b></dd><dt>Номер захода</dt><dd>${myHeat.wave}</dd><dt>Дорожка</dt><dd>${myHeat.lane}${myHeat.size>1?"–"+(myHeat.lane+myHeat.size-1):""}</dd><dt>Стартовый номер</dt><dd><b class="mono">${esc(myHeat.number)}</b></dd></div>`:
     `<div class="rule small">Заходы ещё не опубликованы. После публикации здесь появятся дата, время и стартовый номер.</div>`:"";
-  const panel = S.p.refund===o.id ? `<div class="panel stack"><div>${o.status==="paid"&&o.paid>0?`По правилам старта возвращается ${pct}% взноса — <b class="mono">${fmtRub(Math.round(o.paid*pct/100))}</b>. Организатор оформит возврат и напишет вам.`:"Заявка будет отменена, место освободится для других."}</div><div class="row"><button class="btn sm" data-refund-ok="${o.id}">${o.status==="paid"&&o.paid>0?"Запросить возврат":"Отменить заявку"}</button><button class="btn sm ghost" data-refund-no>Назад</button></div></div>` : "";
+  const panel = S.p.refund===o.id ? `<div class="panel stack"><div>Ваша регистрация будет отменена. Если стартовый взнос был оплачен, вопрос возврата денежных средств будет рассмотрен организатором в соответствии с условиями соревнований.</div><div class="row wrap"><button class="btn sm" data-refund-ok="${o.id}">Подтвердить отмену</button><button class="btn sm ghost" data-refund-no>Назад</button></div></div>` : "";
   const scoring = scoreTargets().some(t=>t.o.id===o.id);
   return `<div class="order"><div class="hd"><span class="small">${ev.date?dateRange(ev):""} · ${ev.format==="online"?"Онлайн":"Очный"}</span>${ev.status==="ended"?statusChip("ended"):ev.status==="live"?statusChip("live"):""}${ev.status==="ended"&&o.status==="paid"?"":stMap[o.status]||""}</div>
    <div class="bd"><div style="font-family:var(--f-display);font-weight:600;font-size:16px;text-transform:uppercase">${esc(ev.name)}</div>
-   <dl class="kv small" style="margin:10px 0 0"><dt>Участник</dt><dd>${esc(p.last||"")} ${esc(p.first||"")}</dd><dt>Категория</dt><dd>${esc(isRaceEvent(ev)?raceDivTitle(d):d.name)}${o.team?` · ${esc(o.team)}`:""}</dd>${ev.status==="ended"?"":`<dt>${o.status==="new"?"К оплате":"Взнос"}</dt><dd class="mono">${o.waiver?`бесплатно · ${esc(o.waiver)}`:fmtRub(o.status==="new"?o.due:o.paid)}</dd>`}<dt>Лидерборд</dt><dd>${orderLeaderboard(o)}</dd>${!o.publish && o.mine!==false?`<dt>Публикация</dt><dd><button class="linkbtn" data-pubtoggle="${o.id}">Дать согласие на публикацию</button></dd>`:""}</dl>${ev.status==="ended"?historyTeamLine(o):""}${orderPerformanceDetails(o)}${hasRaceResults(ev)&&MYSCORES.some(score=>score.reg_id===o.id&&score.state==="accepted")?`<div style="margin-top:10px"><button class="btn sm ghost" data-race-history="${esc(o.id)}">Результат и история гонок</button></div>`:""}${ev.status==="ended"?`<div class="stack" style="margin-top:10px">${finishedLeaderboardButton(o)}</div>`:""}</div>
+   <dl class="kv small" style="margin:10px 0 0"><dt>Участник</dt><dd>${esc(p.last||"")} ${esc(p.first||"")}</dd><dt>Категория</dt><dd>${esc(isRaceEvent(ev)?raceDivTitle(d):d.name)}${o.team?` · ${esc(o.team)}`:""}</dd>${ev.status==="ended"?"":`<dt>${o.status==="new"?"К оплате":"Взнос"}</dt><dd class="mono">${o.waiver?`бесплатно · ${esc(o.waiver)}`:fmtRub(o.status==="new"?(f?.debt??o.due):o.paid)}</dd>`}${f?`<dt>Оплата</dt><dd>${esc(financeStates[f.state])}${f.paid?' · получено '+fmtRub(f.paid):''}${f.refunded?' · возвращено '+fmtRub(f.refunded):''}</dd>`:""}<dt>Лидерборд</dt><dd>${orderLeaderboard(o)}</dd>${!o.publish && o.mine!==false?`<dt>Публикация</dt><dd><button class="linkbtn" data-pubtoggle="${o.id}">Дать согласие на публикацию</button></dd>`:""}</dl>${ev.status==="ended"?historyTeamLine(o):""}${orderPerformanceDetails(o)}${hasRaceResults(ev)&&MYSCORES.some(score=>score.reg_id===o.id&&score.state==="accepted")?`<div style="margin-top:10px"><button class="btn sm ghost" data-race-history="${esc(o.id)}">Результат и история гонок</button></div>`:""}${ev.status==="ended"?`<div class="stack" style="margin-top:10px">${finishedLeaderboardButton(o)}</div>`:""}</div>
    ${heatInfo}
    ${o.mine===false?`<div class="rule" style="margin-top:10px">Заявку оформил другой взрослый из профиля ребёнка — оплата, отмена и возврат у него.</div>`:""}
-   ${ev.status!=="ended"&&["new","paid","pending","reserve"].includes(o.status)&&o.mine!==false?`<div class="acts">${scoring?`<button class="btn sm" data-go="score">Сдать результат</button>`:""}${ev.status!=="ended"?`<button class="btn sm ghost" data-refund="${o.id}">${o.paid>0?"Запросить возврат":"Отменить заявку"}</button>`:""}</div>`:""}
+   ${ev.status!=="ended"&&["new","paid","pending","reserve"].includes(o.status)&&o.mine!==false?`<div class="acts">${scoring?`<button class="btn sm" data-go="score">Сдать результат</button>`:""}${ev.status!=="ended"?`<button class="btn sm ghost" data-refund="${o.id}">Отменить заявку</button>`:""}</div>`:""}
    ${o.team?teamBox(o):""}
    ${o.note && ["blocked","cancelled"].includes(o.status)?`<div class="rule" style="margin-top:10px"><b>Комментарий организатора:</b> ${esc(o.note)}</div>`:""}
    ${pastStart(o.event)||["cancelled","blocked","refunded"].includes(o.status)?`<div class="acts" style="justify-content:flex-end">${historyRemove("order",o.id)}</div>`:""}
@@ -2520,7 +2537,7 @@ function teamBox(o){
     ${main.map(m=>`<div class="arow"><div class="sp small">${who(m)}</div>${cap?`<span class="chip ${m.paid?"ok":"warn"}">${m.paid?"оплачен":"ждёт оплаты"}</span>`:""}${!m.me && main.some(x=>x.me)?`<button class="btn sm ghost" data-msgopen="${esc(m.reg)}" data-msgteam="${T.id}">Связаться</button>`:""}${S.p.capAsk===m.reg?"":rmBtn(m)}${S.p.rmAsk===m.reg?"":capBtn(m)}</div>`).join("")}
     ${res.length?`<div class="muted tiny" style="margin-top:8px">ЗАПАСНЫЕ</div>${res.map(m=>`<div class="arow"><div class="sp small">${who(m)}</div>${cap?`<div class="row wrap" style="gap:6px;justify-content:flex-end">
         <select class="inp sm" id="trep_${m.reg}" aria-label="Кого заменить"><option value="">${main.length<size?"на свободное место":"выберите, кого заменить"}</option>${main.filter(x=>!x.cap).map(x=>`<option value="${x.reg}">вместо: ${esc(x.name)}</option>`).join("")}</select>
-        <select class="inp sm" id="tfee_${m.reg}" aria-label="Взнос выбывшего"><option value="refund">взнос выбывшему — вернуть</option><option value="transfer">взнос выбывшего — передать</option></select>
+        <select class="inp sm" id="tfee_${m.reg}" aria-label="Взнос выбывшего"><option value="refund">взнос выбывшего — решение организатора</option><option value="transfer">взнос выбывшего — передать</option></select>
         <button class="btn sm" data-tact="promote|${m.reg}" data-ti="${ti}">В основной</button>${rmBtn(m)}</div>`:""}</div>`).join("")}`:""}
     ${cap && pend.length?`<div class="muted tiny" style="margin-top:8px">ЗАЯВКИ В КОМАНДУ</div>${pend.map(m=>`<div class="arow"><div class="sp small">${who(m)}</div><div class="row wrap" style="gap:6px;justify-content:flex-end">${main.length<size?`<button class="btn sm" data-tact="approve|${m.reg}" data-ti="${ti}">В основной</button>`:""}<button class="btn sm ghost" data-tact="reserve|${m.reg}" data-ti="${ti}">В запас</button><button class="btn sm ghost" data-tact="reject|${m.reg}" data-ti="${ti}">Отклонить</button></div></div>`).join("")}`:""}
     ${!cap && o.status==="pending"?'<div class="muted small" style="margin-top:6px">Капитан ещё не подтвердил вашу заявку. Платить взнос пока не нужно.</div>':""}
@@ -2530,12 +2547,6 @@ function teamBox(o){
     ${cap?`<div class="rule small" style="margin-top:10px">Ссылка-приглашение: по ней вступают сразу${main.length>=size?" (сейчас — в запас)":""}.<div class="row wrap" style="gap:6px;margin-top:6px"><code style="word-break:break-all">${esc(location.origin)}/#join=${esc(T.invite)}</code></div><div class="row wrap" style="gap:6px;margin-top:6px"><button class="btn sm" data-copyinv="${esc(T.invite)}">Скопировать ссылку</button><button class="btn sm ghost" data-tact="invite|" data-ti="${ti}">Новая ссылка</button></div></div>`:""}
   </div>`;
 }
-function refundPct(ev){
-  if (ev.r100 && TODAY<=ev.r100) return 100;
-  if (ev.r50 && TODAY<=ev.r50) return 50;
-  return 0;
-}
-
 /* ---------- organizer panel ---------- */
 const adm = { evId:null, st:"draft", err:{}, divIdx:null, dv:null, derr:{}, wodIdx:null, wd:null, werr:{} };
 const curEv = () => EVENTS.find(e=>e.id===adm.evId);
@@ -3029,6 +3040,7 @@ document.getElementById("imgIn").addEventListener("change", async e=>{
   } catch(_){ toast("Не получилось открыть картинку. Попробуйте JPG"); }
 });
 function adminClick(t, ds){
+  if (ds.financeOpen||ds.financeOperation||ds.financeCancel||ds.financeClose!==undefined||ds.financeReload!==undefined||ds.financeSave!==undefined||ds.financeExport!==undefined) return canEdit()&&financeClick(t,ds);
   if(!fullContentReady&&(ds.act==="anew"||ds.act==="akids"||ds.apromodel!==undefined)){
     if(!fullContentTask){
       const route=S.route, params=S.p;
@@ -3209,7 +3221,11 @@ function adminClick(t, ds){
     if (!okc(y)||!okc(gg)) { toast("Код — латинские буквы, цифры, «-» и «_». Можно вставить весь мета-тег"); return true; }
     SITE.verify={yandex:y, google:gg}; render(); toast("Сохранено — теперь нажмите «Подтвердить» в кабинете поисковика"); return true; }
   if (ds.act==="msave"){ const v=document.getElementById("mId").value.replace(/\D/g,""); if (v && (v.length<5||v.length>12)) { toast("Номер счётчика — 5–12 цифр"); return true; } SITE.metrika=v; render(); toast(v?"Метрика подключена":"Метрика отключена"); cookieBar(); mkStart(); return true; }
-  if (ds.ptab){ adm.ptab=ds.ptab; render(); window.scrollTo(0,0); return true; }
+  if (ds.ptab){
+    adm.ptab=ds.ptab;
+    if(ds.ptab==="finance"&&curEv()){const f=financeState(curEv());f.data=null;f.error="";}
+    render();window.scrollTo(0,0);return true;
+  }
   if (ds.cst){ return true; }
   if (ds.crewopen){ const id=+ds.crewopen; adm.crewOpen = adm.crewOpen===id ? null : id; adm.crewDel=null; render(); return true; }
   if (ds.crewdel){ adm.crewDel=+ds.crewdel; render(); return true; }
@@ -3484,7 +3500,7 @@ adminEvent(){
     <div class="muted tiny">${stHint}</div>
     <button class="btn block" data-act="asave" style="margin-top:8px">${ev.status==="draft"&&adm.st!=="draft"?"Опубликовать":"Сохранить"}</button>
     <button class="btn ghost block" data-act="aview">Посмотреть глазами участника</button>
-    ${adm.delAsk ? `<div class="panel stack" style="margin:0"><div class="small">${regs?`На старт записано ${regs} участников. Удаление уберёт старт из приложения и отменит их заявки. В боевой версии перед этим оформляются возвраты.`:"Старт исчезнет из приложения вместе с категориями, программой, заданиями и документами."}</div><div class="muted tiny">Если старт нужно только спрятать, поставьте статус «Черновик» и сохраните.</div><div class="row"><button class="btn sm danger" data-act="adelyes">Удалить навсегда</button><button class="btn sm ghost" data-act="adelno">Отмена</button></div></div>`
+    ${adm.delAsk ? `<div class="panel stack" style="margin:0"><div class="small">${regs?`На старт записано ${regs} участников. Удаление уберёт старт из приложения и отменит их заявки. В боевой версии перед этим оформляются возвраты.`:"Старт исчезнет из приложения вместе с категориями, программой, заданиями и документами."}</div><div class="muted tiny">Если старт нужно только спрятать, поставьте статус «Черновик» и сохраните.</div><div class="row"><button class="btn sm danger" data-act="adelyes">Архивировать</button><button class="btn sm ghost" data-act="adelno">Отмена</button></div></div>`
       : '<button class="btn danger block" data-act="adelev">Удалить старт</button>'}
   </div>`};
 },
@@ -3633,24 +3649,37 @@ adminResults(){
   }};
 },
 adminPeople(){
-  const ev=curEv(); if (!ev) return {title:"Участники", html:'<div class="empty">Старт не найден</div>'};
+  const ev=curEv(); if (!ev) return {title:"Участники",after:t==="finance"?()=>{
+    const f=financeState(ev);
+    if(!f.data&&!f.loading&&!f.error)loadFinance(ev);
+    filterFinance();previewFinanceOperation();
+  }:undefined, html:'<div class="empty">Старт не найден</div>'};
   const regs = ADM.REGS.filter(o=>o.event===ev.id), nNew = regs.filter(o=>o.status==="new").length;
   const crew = ADM.CREW.filter(c=>c.event===ev.id), nReq = crew.filter(c=>c.status==="request").length;
   const judge = S.viewAs==="judge";
-  const t = ["stats","regs","crew"].includes(adm.ptab) ? adm.ptab : "stats";
-  if (judge) return {title:"Участники", html:'<div class="empty">Раздел для организатора</div>'};
-  const tabs = `<div class="admtabs t3" role="tablist">
+  const t = ["stats","regs","crew","finance"].includes(adm.ptab) ? adm.ptab : "stats";
+  if (judge) return {title:"Участники",after:t==="finance"?()=>{
+    const f=financeState(ev);
+    if(!f.data&&!f.loading&&!f.error)loadFinance(ev);
+    filterFinance();previewFinanceOperation();
+  }:undefined, html:'<div class="empty">Раздел для организатора</div>'};
+  const tabs = `<div class="admtabs" role="tablist">
     <button role="tab" aria-selected="${t==="stats"}" data-ptab="stats"><b>Участники</b><span>статистика старта</span></button>
     <button role="tab" aria-selected="${t==="regs"}" data-ptab="regs"><b>Заявки${nNew?` <i class="tabn">${nNew}</i>`:""}</b><span>${nNew?`${nNew} не обработано`:"все обработаны"}</span></button>
     <button role="tab" aria-selected="${t==="crew"}" data-ptab="crew"><b>Судьи и волонтёры${nReq?` <i class="tabn">${nReq}</i>`:""}</b><span>заявки и команда старта</span></button>
+    <button role="tab" aria-selected="${t==="finance"}" data-ptab="finance"><b>Финансы</b><span>оплаты и возвраты</span></button>
     </div>
     <div class="row wrap" style="margin:-4px 0 14px"><button class="btn sm ghost" data-adm-res="${ev.id}">Ввод результатов</button><button class="btn sm ghost" data-lbev="${ev.id}">Лидерборд</button></div>`;
   const body = t==="regs" ? `${nNew?`<div class="rule small" style="margin:0 0 4px">Подсвечены заявки, по которым ещё нет оплаты: <b>${nNew}</b>. Когда участник оплатил — выберите «Оплачен» в статусе справа или откройте заявку по фамилии.</div>`:""}
       ${offlineForm(ev)}
       ${regs.length ? regTable(ev, regs) : '<div class="empty">Заявок пока нет</div>'}
       <div class="row wrap" style="margin-top:12px"><button class="btn sm ghost" data-act="regcsv" ${regs.length?"":"disabled"}>Скачать заявки для Excel</button></div>`
-    : t==="crew" ? crewTab(ev, crew) : peopleStats(ev, regs);
-  return {title:"Участники", html:`<div class="muted small" style="margin-bottom:10px">${esc(ev.name)} · ${ev.date?dHuman(ev.date):""}</div>${tabs}${t!=="stats"&&canEdit()?`<div class="org-summary-desktop" style="margin-bottom:14px">${peopleSummary(regs)}</div>`:""}${body}`};
+    : t==="crew" ? crewTab(ev, crew) : t==="finance" ? financeScreen(ev) : peopleStats(ev, regs);
+  return {title:"Участники",after:t==="finance"?()=>{
+    const f=financeState(ev);
+    if(!f.data&&!f.loading&&!f.error)loadFinance(ev);
+    filterFinance();previewFinanceOperation();
+  }:undefined, html:`<div class="muted small" style="margin-bottom:10px">${esc(ev.name)} · ${ev.date?dHuman(ev.date):""}</div>${tabs}${t!=="stats"&&t!=="finance"&&canEdit()?`<div class="org-summary-desktop" style="margin-bottom:14px">${peopleSummary(regs)}</div>`:""}${body}`};
 }
 });
 
@@ -4708,20 +4737,20 @@ function regTable(ev, regs){
   return `<div class="pills" role="tablist">${tabs.map(k=>`<button role="tab" aria-selected="${F.st===k}" data-rst="${k}">${k==="all"?"Все":REG_TAB[k][0]} · ${cnt(k)}</button>`).join("")}</div>
     <div class="regbar"><input class="inp" id="regQ" placeholder="Фамилия, телефон или номер заказа" value="${esc(F.q)}" autocomplete="off">
       <select class="inp" id="regDiv"><option value="">Все категории</option>${ev.divisions.map(d=>`<option value="${d.id}" ${F.div===d.id?"selected":""}>${esc(d.name)}</option>`).join("")}</select></div>
-    ${["cancelled","blocked","refunded"].includes(F.st)&&list.length?`<div class="regsel"><span>${adm.bulkDel?`Удалить навсегда все ${list.length} из вкладки «${REG_TAB[F.st][0]}»? Восстановить будет нельзя (только из резервной копии).`:`Отменённые и отклонённые можно убрать из списка совсем.`}</span>${adm.bulkDel?`<button class="btn sm danger" data-act="regbulkdelyes">Удалить ${list.length}</button><button class="btn sm ghost" data-act="regbulkdelno">Нет</button>`:`<button class="btn sm ghost" data-act="regbulkdel">Удалить все из вкладки</button>`}</div>`:""}
+    ${["cancelled","blocked","refunded"].includes(F.st)&&list.length?`<div class="regsel"><span>${adm.bulkDel?`Архивировать все ${list.length} из вкладки «${REG_TAB[F.st][0]}»? Восстановить будет нельзя (только из резервной копии).`:`Отменённые и отклонённые можно убрать из списка совсем.`}</span>${adm.bulkDel?`<button class="btn sm danger" data-act="regbulkdelyes">Удалить ${list.length}</button><button class="btn sm ghost" data-act="regbulkdelno">Нет</button>`:`<button class="btn sm ghost" data-act="regbulkdel">Удалить все из вкладки</button>`}</div>`:""}
     ${sel.length?`<div class="regsel"><span>Выбрано: <b>${sel.length}</b> · ${fmtRub(selSum)}</span><button class="btn sm" data-act="regbulk">Отметить оплаченными</button><button class="btn sm ghost" data-act="regclear">Снять выбор</button></div>`:""}
     ${rows.length?`<div class="card tbl-wrap" style="padding:0 4px"><table class="tbl regs"><thead><tr><th class="ck">${newIn.length?`<label class="reg-select-all"><input type="checkbox" id="regAll" ${allSel?"checked":""} aria-label="Выбрать всех, кто ждёт оплаты"><span>Выбрать все неоплаченные</span></label>`:""}</th><th>Участник</th><th class="c-hide">Категория</th><th class="num">Сумма</th><th class="c-hide">Дата</th><th></th></tr></thead><tbody>
     ${rows.map(o=>{ const p=o.person||{}, open=adm.regOpen===o.id;
       return `<tr class="${open?"open":""}${o.status==="new"?" unproc":""}"><td class="ck">${o.status==="new"?`<input type="checkbox" id="regSel_${o.id}" data-sel="${o.id}" ${F.sel[o.id]?"checked":""} aria-label="Выбрать">`:""}</td>
         <td><button class="linkbtn regname" data-regopen="${o.id}">${esc(p.last||"")} ${esc(p.first||"")}</button>${o.who==="offline"?' <span class="chip neutral" style="height:18px;font-size:10px">без аккаунта</span>':""}<div class="muted tiny">${esc(p.phone||"")}${o.team?` · ${esc(o.team)}`:""}</div>${o.note?`<div class="tiny regnote">Комментарий: ${esc(o.note.length>60?o.note.slice(0,60)+"…":o.note)}</div>`:""}</td>
         <td class="small c-hide">${esc(divName(o.div))}</td><td class="num mono">${fmtRub(o.status==="paid"?o.paid:o.due)}</td><td class="small mono c-hide">${dShort(o.date)}</td>
-        <td class="act">${regStSelect(o)}${["cancelled","blocked","refunded"].includes(o.status)?(adm.regDel===o.id?` <button class="btn sm danger" data-regdelyes="${o.id}">Удалить навсегда</button> <button class="btn sm ghost" data-regdelno="1">Нет</button>`:` <button class="btn sm ghost" data-regdel="${o.id}" title="Удалить заявку из списка навсегда" aria-label="Удалить">✕</button>`):""}</td></tr>
+        <td class="act">${regStSelect(o)}${["cancelled","blocked","refunded"].includes(o.status)?(adm.regDel===o.id?` <button class="btn sm danger" data-regdelyes="${o.id}">Архивировать</button> <button class="btn sm ghost" data-regdelno="1">Нет</button>`:` <button class="btn sm ghost" data-regdel="${o.id}" title="Архивировать заявку" aria-label="Удалить">✕</button>`):""}</td></tr>
         ${open?`<tr class="detail"><td></td><td colspan="5">${regDetail(ev,o)}</td></tr>`:""}`; }).join("")}
     </tbody></table></div>`:'<div class="empty">Никого не нашли. Измените фильтр или поиск.</div>'}`;
 }
 /* status right in the row: every status, coloured like its tab */
-const REG_ST_OPTS = [["new","Ждёт оплаты"],["paid","Оплачен"],["refund_requested","Просит возврат"],["refunded","Возврат сделан"],["cancelled","Отменена"],["blocked","Отклонена"]];
-const regStSelect = o => { const opts = [...REG_ST_OPTS, ...(["pending","reserve"].includes(o.status)?[[o.status, o.status==="pending"?"Ждёт капитана":"Запасной"]]:[])];
+const REG_ST_OPTS = [["new","Ждёт оплаты"],["paid","Оплачен"],["cancelled","Отменена"],["blocked","Отклонена"]];
+const regStSelect = o => { const opts = [...REG_ST_OPTS, ...(!REG_ST_OPTS.some(([k])=>k===o.status)?[[o.status,REG_ST[o.status]||o.status]]:[])];
   return `<select class="inp stsel st-${o.status}" data-regquick="${o.id}" aria-label="Статус заявки">${opts.map(([k,l])=>`<option value="${k}" ${o.status===k?"selected":""}>${k==="paid"&&o.waiver&&o.status==="paid"?"Бесплатно":l}</option>`).join("")}</select>`; };
 function regDetail(ev, o){
   const p=o.person||{}, divName = id => (ev.divisions.find(x=>x.id===id)||{name:"—"}).name;
@@ -4747,7 +4776,7 @@ function regDetail(ev, o){
       <button class="btn sm" data-reglink="${o.id}">Привязать</button></div></div>`:""}
     <div class="regedit${team?" r2":""}">
       ${(ev.divisions.find(d=>d.id===o.div)||{}).type==="team"?"":`<label class="f">Категория<select class="inp" id="reDiv_${o.id}">${ev.divisions.filter(d=>d.type!=="team").map(d=>`<option value="${d.id}" ${d.id===o.div?"selected":""}>${esc(d.name)}${d.id!==o.div&&d.limit&&d.taken>=d.limit?" (мест нет)":""}</option>`).join("")}</select></label>`}
-      <label class="f">Статус<select class="inp" id="reSt_${o.id}">${[["new","Ждёт оплаты"],["paid","Оплачен"],["refund_requested","Просит возврат"],["refunded","Возврат сделан"],["cancelled","Отменена"],["blocked","Отклонена (не допущен)"]].map(([k,l])=>`<option value="${k}" ${o.status===k?"selected":""}>${l}</option>`).join("")}</select></label>
+      <label class="f">Статус<select class="inp" id="reSt_${o.id}">${[["new","Ждёт оплаты"],["paid","Оплачен"],["cancelled","Отменена"],["blocked","Отклонена (не допущен)"]].map(([k,l])=>`<option value="${k}" ${o.status===k?"selected":""}>${l}</option>`).join("")}</select></label>
       <label class="f">Оплачено, ₽<input class="inp mono" id="rePaid_${o.id}" inputmode="numeric" value="${o.paid||0}"></label>
       <label class="f re-note">Комментарий<textarea class="inp" id="reNote_${o.id}" rows="2" placeholder="Например: нет справки от врача, оплата не пришла">${esc(o.note||"")}</textarea></label>
     </div>
@@ -4755,10 +4784,12 @@ function regDetail(ev, o){
       : adm.wvOpen===o.id?`<input class="inp" id="wv_${o.id}" list="wvList" placeholder="Основание, например: Рекорд Талант" maxlength="80" value="${esc(ADM.WAIVERS[0]||"")}"><datalist id="wvList">${ADM.WAIVERS.map(w=>`<option value="${esc(w)}"></option>`).join("")}</datalist><button class="btn sm" data-waiveok="${o.id}">Допустить</button><button class="btn sm ghost" data-waiveno="1">Отмена</button>`
       : `<button class="btn sm ghost" data-waive="${o.id}">Допустить бесплатно</button>`}</div>
     <div class="muted tiny">Взнос ${fmtRub(o.due)}. Комментарий видят организаторы; если заявка отменена или отклонена — его увидит и участник в «Мои старты». Отменённые и отклонённые заявки освобождают место.</div>
-    ${o.team?`<div class="small">Команда «${esc(o.team)}» · ${o.captain?'<span class="chip ok">капитан</span>':["new","paid","refund_requested"].includes(o.status)?`<button class="btn sm ghost" data-admcap="${o.id}">Сделать капитаном</button>`:esc(REG_ST1[o.status]||"")}</div>`:""}
+    ${o.team?`<div class="small">Команда «${esc(o.team)}» · ${o.captain?'<span class="chip ok">капитан</span>':["new","paid"].includes(o.status)?`<button class="btn sm ghost" data-admcap="${o.id}">Сделать капитаном</button>`:esc(REG_ST1[o.status]||"")}</div>`:""}
     <div class="row wrap"><button class="btn sm" data-regsave="${o.id}">Сохранить</button>
+      <button class="btn sm ghost" data-finance-open="${o.id}">Финансы заявки</button>
+      ${["new","paid","pending","reserve"].includes(o.status)?`<button class="btn sm ghost" data-finance-cancel="${o.id}">Отменить регистрацию</button>`:""}
       ${o.status==="paid" && openWorkouts(ev).length ? `<button class="btn sm ghost" data-resopen="${o.id}">${adm.resReg===o.id?"Скрыть результаты":"Внести результаты"}</button>`:""}
-      <span class="sp"></span>${adm.regDel===o.id?`<span class="small">Удалить заявку навсегда?</span><button class="btn sm danger" data-regdelyes="${o.id}">Удалить</button><button class="btn sm ghost" data-regdelno="1">Нет</button>`:`<button class="btn sm ghost" data-regdel="${o.id}">Удалить заявку</button>`}</div>
+      <span class="sp"></span>${adm.regDel===o.id?`<span class="small">Архивировать заявку?</span><button class="btn sm danger" data-regdelyes="${o.id}">Удалить</button><button class="btn sm ghost" data-regdelno="1">Нет</button>`:`<button class="btn sm ghost" data-regdel="${o.id}">Архивировать заявку</button>`}</div>
     ${adm.resReg===o.id ? `<div class="panel stack" style="margin:0">${openWorkouts(ev).map(w=>{ const sc=ADM.SCORES.find(x=>x.reg===o.id && x.workout===w.id);
       return `<div class="row wrap" style="gap:8px"><div class="sp" style="min-width:140px"><b class="small">${esc(w.name)}</b>${sc?`<div class="muted tiny">${sc.state==="accepted"?"в лидерборде":sc.state==="pending"?"на проверке":"отклонён"}: ${fmtRes(w.type,sc.value)}</div>`:""}</div>
         <input class="inp mono" style="width:150px" id="res_${o.id}_${w.id}" value="${esc(resInput(w.type, sc&&sc.value))}" placeholder="${resHint(w.type)}"><button class="btn sm" data-ressave="${w.id}" data-reg="${o.id}">Сохранить</button></div>`; }).join("")}
@@ -5017,7 +5048,7 @@ document.addEventListener("click", e=>{
     if (act==="captain" && S.p.capAsk!==target){ S.p={...S.p,capAsk:target,rmAsk:null}; return render(); }
     S.p={...S.p,rmAsk:null,capAsk:null};
     api("POST","/api/team/act",body).then(r=>{ MYTEAMS=r.teams; ORDERS=r.orders; render(); toast({approve:"Принят в основной состав",reserve:"Взят в запас",reject:"Заявка отклонена",promote:"Переведён в основной состав",remove:"Убран из команды",invite:"Старая ссылка больше не работает — вот новая",captain:"Капитанство передано"}[act]||"Готово"); }).catch(err=>toast(err.message)); return; }
-  if (ds.teamwd){ api("POST","/api/refund",{id:ds.teamwd}).then(async()=>{ await loadSession(); render(); toast("Готово"); }).catch(err=>toast(err.message)); return; }
+  if (ds.teamwd){ if(!window.confirm("Отменить заявку в команду?"))return; api("POST","/api/refund",{id:ds.teamwd,confirmed:true}).then(async()=>{ await loadSession(); render(); toast("Готово"); }).catch(err=>toast(err.message)); return; }
   if (ds.rmno){ S.p={...S.p,rmAsk:null,capAsk:null}; return render(); }
   if (ds.copyinv){ const url=location.origin+"/#join="+ds.copyinv; (navigator.clipboard?navigator.clipboard.writeText(url):Promise.reject()).then(()=>toast("Ссылка скопирована — отправьте её команде")).catch(()=>toast("Скопируйте ссылку из карточки команды")); return; }
   if (ds.act==="promo"){ const v=document.getElementById("rPromo").value.trim().toUpperCase(); S.reg.f.promo=v; keepForm();
@@ -5054,7 +5085,7 @@ document.addEventListener("click", e=>{
   if (ds.row!==undefined){ S.lb.open = S.lb.open===ds.row?null:ds.row; return render(); }
   if (ds.refund){ S.p={...S.p,refund:ds.refund}; return render(); }
   if (ds.refundNo!==undefined){ S.p={...S.p,refund:null}; return render(); }
-  if (ds.refundOk){ api("POST","/api/refund",{id:ds.refundOk}).then(async r=>{ replaceOrder(r.order); S.p={...S.p,refund:null}; await loadContent(); render(); toast(r.order.status==="cancelled"?"Заявка отменена":"Запрос отправлен организатору"); }).catch(err=>toast(err.message)); return; }
+  if (ds.refundOk){ api("POST","/api/refund",{id:ds.refundOk,confirmed:true}).then(async r=>{ replaceOrder(r.order); S.p={...S.p,refund:null}; await loadContent(); render(); toast(r.order.status==="cancelled"?"Заявка отменена":"Запрос отправлен организатору"); }).catch(err=>toast(err.message)); return; }
   if (ds.pubtoggle){ const o=ORDERS.find(x=>x.id===ds.pubtoggle); api("POST","/api/publish",{id:o.id,publish:!o.publish}).then(async r=>{ replaceOrder(r.order); await loadContent(); render(); toast(r.order.publish?"Имя будет видно в лидерборде":"В лидерборде вы будете «Участник №…»"); }).catch(err=>toast(err.message)); return; }
   if (ds.so!==undefined){ S.p={o:+ds.so,w:0}; return render(); }
   if (ds.act==="logout"){ api("POST","/api/auth/logout",{}).finally(()=>{ location.hash=""; location.reload(); }); return; }
