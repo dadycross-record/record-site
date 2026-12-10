@@ -574,14 +574,21 @@ async function raceHeatView(ev,u){
   }
   const canManage=await raceHeatAllowed(u,ev.id);
   const result=raceHeats.build(ev,regs,cfg,canManage);
-  result.hasUnpublishedChanges=canManage&&Object.keys(cfg.pendingMoves||{}).length>0;
-   if(canManage){
+  if(canManage){
+    result.pendingDays=[...new Set(Object.values(cfg.pendingMoves).map(a=>a.day))];
+    result.hasUnpublishedChanges=result.pendingDays.length>0;
+    for(const rows of Object.values(result.days)){
+      for(const row of rows)if(row.persons){
+        row.persons=row.persons.map(({person})=>({person:{first:person?.first,last:person?.last}}));
+      }
+    }
     result.vacancies=Object.fromEntries(Object.entries(board.days).filter(([day])=>cfg.published[day]).map(([day,rows])=>{
      const occupied=new Set(rows.map(row=>row.wave+'|'+row.lane));
      return [day,[...new Map(Object.values(cfg.assignments).filter(a=>a.day===day&&!occupied.has(a.wave+'|'+a.lane))
       .map(a=>[a.wave+'|'+a.lane,{wave:a.wave,lane:a.lane,number:a.number}])).values()]];
     }));
-   }else{
+  }else{
+   result.hasUnpublishedChanges=false;
    result.days=Object.fromEntries(Object.entries(result.days).filter(([day])=>cfg.published[day]));
    delete result.order;delete result.start;delete result.pending;delete result.payment;delete result.publishedPayment;
    result.days=Object.fromEntries(Object.entries(result.days).map(([day,rows])=>[day,rows.map(x=>({name:x.name,divId:x.divId,day:x.day,size:x.size,wave:x.wave,lane:x.lane,start:x.start,number:x.number,team:x.team,myIds:u?x.ids.filter(id=>regs.some(r=>r.id===id&&(String(r.user_id)===String(u.id)||String(r.athlete_user)===String(u.id)))):[]}))]));
@@ -693,6 +700,7 @@ route('POST','/api/admin/race/heats/:id',async(req,res,u,body,params)=>{
   const old=(await q('select plan from race_heat_plans where event_id=$1',[ev.id])).rows[0]?.plan||{};
   let cfg=raceHeats.settingsFor(ev,old), regs=await raceHeatRegistrations(ev,q);
   const action=String(body.action||'');
+  if(body.revision!==undefined&&body.revision!==cfg.revision)throw new HttpError(409,'Заходы изменились. Обновите список и повторите');
   if(action==='configure'){
    if(body.payment!==undefined){
     if(!raceHeats.validPayment(body.payment))throw bad('Выберите оплаченные и/или неоплаченные заявки');
@@ -710,7 +718,13 @@ route('POST','/api/admin/race/heats/:id',async(req,res,u,body,params)=>{
     cfg.start[body.day]=body.time;
    }
   }else if(action==='move'){
-   try{cfg=raceHeats.move(ev,regs,cfg,String(body.key||''),String(body.day||''),Number(body.wave),Number(body.lane));}
+   try{cfg=raceHeats.move(ev,regs,cfg,String(body.key||''),String(body.day||''),Number(body.wave),Number(body.lane),String(body.swapKey||''));}
+   catch(e){throw bad(e.message);}
+  }else if(action==='moveDivision'){
+   try{cfg=raceHeats.moveDivision(ev,regs,cfg,String(body.day||''),String(body.divId||''),Number(body.wave));}
+   catch(e){throw bad(e.message);}
+  }else if(action==='publishChanges'){
+   try{cfg=raceHeats.publishChanges(ev,regs,cfg,String(body.day||''));}
    catch(e){throw bad(e.message);}
   }else if(action==='publish'){
    const day=String(body.day||'');
