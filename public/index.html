@@ -1660,29 +1660,31 @@ function raceCountText(n){
  return n+" "+(!teen&&last===1?"гонка":!teen&&last>=2&&last<=4?"гонки":"гонок");
 }
 const raceFinishRequests=new Map();
-function raceSplitDashboard(stages,ageGroup){
+function raceSplitDashboard(stages,ageGroup,runMeters=1000){
  const valid=value=>Number.isFinite(value)&&value>0;
  const runs=stages.map(stage=>stage.run).filter(valid);
  const stations=stages.map(stage=>stage.stationTime).filter(valid);
  if(!runs.length&&!stations.length)return "";
  const sum=values=>values.reduce((total,value)=>total+value,0);
  const maxRun=Math.max(0,...runs),maxStation=Math.max(0,...stations);
+ const shortRun=runMeters===500;
+ const distance=km=>km.toLocaleString("ru-RU");
  const stageLine=(label,value,max,isRun,categoryPlace,agePlace)=>`<div class="race-stage-line race-stage-${isRun?"run":"station"}" role="row">
    <span role="cell"><b>${esc(label)}</b><span class="race-split-track" aria-hidden="true"><span style="width:${valid(value)?100*value/max:0}%"></span></span></span>
    <span role="cell" class="mono">${valid(value)?raceFinishTime(value):"—"}</span><span role="cell">${categoryPlace??"—"}</span><span role="cell">${agePlace??"—"}</span></div>`;
  const filters=[["all","Все этапы"],["run","Бег"],["station","Станции"]];
  const ageLabel=ageGroup?raceAgeLabel(ageGroup):"Возраст";
  return `<div class="race-finish-metrics small">
-   <div><span class="muted">Бег · ${runs.length} из 8 км</span><b>${runs.length?raceFinishTime(sum(runs)):"—"}</b></div>
+   <div><span class="muted">Бег · ${distance(runs.length*runMeters/1000)} из ${8*runMeters/1000} км</span><b>${runs.length?raceFinishTime(sum(runs)):"—"}</b></div>
    <div><span class="muted">Станции · ${stations.length} из 8</span><b>${stations.length?raceFinishTime(sum(stations)):"—"}</b></div>
-   ${runs.length?`<div class="race-finish-pace"><span class="muted">Средний темп бега</span><b>${raceFinishTime(Math.round(sum(runs)/runs.length))} /км</b></div>`:""}</div>
-   <details class="race-splits"><summary class="btn block">Километры и станции <span aria-hidden="true">›</span></summary>
+   ${runs.length?`<div class="race-finish-pace"><span class="muted">Средний темп бега</span><b>${raceFinishTime(Math.round(sum(runs)*1000/(runs.length*runMeters)))} /км</b></div>`:""}</div>
+   <details class="race-splits"><summary class="btn block">${shortRun?"Бег и станции":"Километры и станции"} <span aria-hidden="true">›</span></summary>
    <fieldset aria-label="Показать этапы">${filters.map(([id,label])=>`<label><input type="radio" name="race-stage-filter" value="${id}" ${id==="all"?"checked":""}>${label}</label>`).join("")}</fieldset>
    <div role="table" aria-label="Время и места по этапам">
    <div class="race-stage-line muted" role="row"><span role="columnheader">Этап</span><span role="columnheader">Время</span><span role="columnheader" aria-label="В категории">Кат.</span><span role="columnheader" aria-label="По возрасту">${esc(ageLabel)}</span></div>
    ${Array.from({length:8},(_,i)=>{
      const stage=stages[i]||{};
-     return stageLine(`Км ${i+1}`,stage.run,maxRun,true)+stageLine(`${i+1}. ${stage.station || "Станция"}`,stage.stationTime,maxStation,false,stage.categoryPlace,stage.agePlace);
+     return stageLine(shortRun?`Бег ${i+1} · 500 м`:`Км ${i+1}`,stage.run,maxRun,true)+stageLine(`${i+1}. ${stage.station || "Станция"}`,stage.stationTime,maxStation,false,stage.categoryPlace,stage.agePlace);
    }).join("")}</div>
    <p class="muted tiny" style="margin-top:8px">Места по станциям рассчитаны среди финишировавших с указанным временем на этой станции.</p></details>`;
 }
@@ -1717,7 +1719,7 @@ function raceFinishScreen(){
     ${row.absolutePlace?`<div><b>${row.absolutePlace}-е</b><span class="muted">В категории</span></div>`:""}
     ${row.agePlace?`<div><b>${row.agePlace}-е</b><span class="muted">В зачёте ${esc(ageLabel)}</span></div>`:""}
   </div>`:""}
-  ${raceSplitDashboard(payload.stages||[],row.ageGroup)}</div>
+  ${raceSplitDashboard(payload.stages||[],row.ageGroup,payload.runMeters)}</div>
   ${comparison?`<div class="card"><h2>История гонок</h2>${comparison}</div>`:""}</div>`};
 }
 async function loadRaceFinish(reg){
