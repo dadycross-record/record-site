@@ -214,29 +214,61 @@ test('a published day keeps its payment selection until a full republication',()
  assert.deepEqual(H.build(event,afterPayment,revised).days[day].map(x=>x.ids),[['2'],['5']]);
 });
 
-test('six singles, three doubles or three four-person relay teams start per wave',()=>{
+test('a trailing singleton is balanced across automatic heats of its category',()=>{
  const ev={id:H.EVENT_ID,date:'2026-12-12',dateEnd:'2026-12-13',divisions:[
   {id:'race26-ind-f',name:'Женщины OPEN',type:'ind'},
   {id:'race26-pair-f',name:'Двойки OPEN',type:'team',size:2},
   {id:'race26-relay-f',name:'Эстафеты',type:'team',size:4}
  ]};
  const regs=[];
- for(let i=1;i<=7;i++)regs.push(r(String(i),'race26-ind-f'));
+ for(let i=1;i<=13;i++)regs.push(r(String(i),'race26-ind-f'));
  for(let i=1;i<=4;i++)for(let j=1;j<=2;j++)regs.push(r('p'+i+j,'race26-pair-f','Двойка-'+i));
  for(let i=1;i<=4;i++)for(let j=1;j<=4;j++)regs.push(r('e'+i+j,'race26-relay-f','Четвёрка-'+i));
  const b=H.build(ev,regs,{});
  const firstDay=b.days[ev.date],secondDay=b.days[ev.dateEnd];
- assert.equal(firstDay.filter(x=>x.wave===1).length,6);
- assert.equal(firstDay.filter(x=>x.wave===2).length,1);
+ assert.deepEqual([1,2,3].map(wave=>firstDay.filter(x=>x.wave===wave).length),[5,4,4]);
  const doubles=secondDay.filter(x=>x.divId==='race26-pair-f');
  const relays=secondDay.filter(x=>x.divId==='race26-relay-f');
- assert.equal(doubles.filter(x=>x.wave===1).length,3);
- assert.equal(doubles.filter(x=>x.wave===2).length,1);
- assert.equal(relays.filter(x=>x.wave===3).length,3);
- assert.equal(relays.filter(x=>x.wave===4).length,1);
- assert.deepEqual(relays.filter(x=>x.wave===3).map(x=>x.lane),[1,2,3]);
+ assert.deepEqual([1,2].map(wave=>doubles.filter(x=>x.wave===wave).length),[2,2]);
+ assert.deepEqual([3,4].map(wave=>relays.filter(x=>x.wave===wave).length),[2,2]);
+ assert.ok(relays.every(x=>x.ids.length===4));
  assert.ok(secondDay.every(x=>x.lane<=3));
  assert.ok(secondDay.every(x=>!secondDay.some(y=>y.wave===x.wave&&y.divId!==x.divId)));
  assert.throws(()=>H.move(ev,regs,{},relays[0].key,ev.dateEnd,3,4),/Неверный заход/);
- assert.throws(()=>H.move(ev,regs,{},relays[0].key,ev.dateEnd,1,1),/другой дивизион/);
+ const mixed=H.move(ev,regs,{},relays[0].key,ev.dateEnd,1,3);
+ const mixedWave=H.build(ev,regs,mixed,true).days[ev.dateEnd].filter(row=>row.wave===1);
+ assert.deepEqual(mixedWave.map(row=>row.divId),[doubles[0].divId,doubles[0].divId,relays[0].divId]);
+ assert.deepEqual(mixedWave[2].ids,relays[0].ids);
+});
+
+test('mixed heats are editable in a draft and keep categories, bibs and rest after publication',()=>{
+ const day=event.date,child=event.divisions[0].id,adult=event.divisions[1].id;
+ const cfg=H.settingsFor(event,{});
+ H.configureRules(event,cfg,day,{individual:6,team:3,interval:10,rests:{[child]:15}});
+ const published=H.publishReady(event,rows,cfg,[day]);
+ const official=H.build(event,rows,published);
+ const draft=H.move(event,rows,published,'reg:1',day,1,2);
+ const preview=H.build(event,rows,draft,true);
+ const publicBoard=H.build(event,rows,draft);
+ assert.deepEqual(publicBoard.days,official.days);
+ assert.deepEqual(publicBoard.breaks,official.breaks);
+ assert.deepEqual(preview.days[day].filter(row=>row.wave===1).map(row=>row.divId),[child,adult]);
+ assert.equal(preview.days[day].find(row=>row.key==='reg:1').number,official.days[day].find(row=>row.key==='reg:1').number);
+ assert.deepEqual(preview.breaks[day],[{afterDiv:child,beforeWave:2,minutes:15,start:'09:10',end:'09:25'}]);
+ const saved=JSON.parse(JSON.stringify(H.publishChanges(event,rows,draft,day)));
+ assert.deepEqual(H.build(event,rows,saved).days,preview.days);
+ const swapped=H.move(event,rows,saved,'reg:5',day,1,1,'reg:8');
+ assert.equal(H.build(event,rows,swapped,true).days[day].find(row=>row.key==='reg:8').divId,child);
+});
+
+test('a late entry leaves published lanes in place until an explicit recalculation',()=>{
+ const day=event.date,adult=event.divisions[1].id;
+ const initial=rows.filter(row=>row.id!=='7');
+ const saved=H.publishReady(event,initial,{},[day]);
+ const official=H.build(event,rows,saved);
+ assert.equal(official.days[day].filter(row=>row.divId===adult&&row.wave===3).length,1);
+ const draft=H.recalculate(event,rows,saved,day,saved.start[day]);
+ assert.deepEqual(H.build(event,rows,draft).days,official.days);
+ const preview=H.build(event,rows,draft,true).days[day];
+ assert.deepEqual([2,3].map(wave=>preview.filter(row=>row.divId===adult&&row.wave===wave).length),[4,3]);
 });
