@@ -12,6 +12,14 @@ test('manual finish subtracts two stopwatch marks at centisecond precision',()=>
  assert.throws(()=>finish.result('10','00:15:60'),/обе отметки/);
 });
 
+test('a published heat is timed from the first scheduled start',()=>{
+ assert.equal(finish.heatResult('10:10','10:00','00:36:42'),1602);
+ assert.equal(finish.heatResult('12:10','10:00','02:36:42,02'),1602.02);
+ assert.equal(finish.heatResult('10:00','10:00','00:23:15'),1395);
+ assert.throws(()=>finish.heatResult('10:10','10:00','00:09:00'),/позже/);
+ assert.throws(()=>finish.heatResult('09:55','10:00','00:26:00'),/раньше/);
+});
+
 test('only time results can use manual finish and the current race limits it to selected categories',()=>{
  const race={id:'evmvwkp907',format:'onsite'}, time={type:'time'};
  assert.ok(finish.allows(race,'race26-k8-f',time));
