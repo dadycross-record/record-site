@@ -1,0 +1,28 @@
+(function(root) {
+ 'use strict';
+ const raceId='evmvwkp907';
+ const enabled=event=>!!event&&!event.permanent&&event.format==='onsite'&&
+  (event.manualFinish===true||(event.manualFinish===undefined&&event.id===raceId));
+ const allows=(event,division,workout)=>enabled(event)&&workout?.type==='time'&&
+  (event.id!==raceId||/^race26-(?:k(?:8|10|12|14)|first)-[fm]$/.test(division));
+
+ function centiseconds(mark) {
+  if(typeof mark!=='string')return null;
+  const value=mark.trim();
+  const time=/^(?:(\d{1,2}):([0-5]\d)|(\d{1,3})):([0-5]\d)(?:[.,](\d{1,2}))?$/.exec(value);
+  if(!time)return null;
+  const [,hours,minutes,totalMinutes,seconds,fraction='']=time;
+  return ((Number(hours||0)*60+Number(minutes||totalMinutes))*60+Number(seconds))*100+
+   Number(fraction.padEnd(2,'0'));
+ }
+
+ function result(start,finish) {
+  const from=centiseconds(start),to=centiseconds(finish);
+  if(from===null||to===null)throw Error('Введите обе отметки секундомера, например 00:10:00 и 00:36:42');
+  if(to<=from)throw Error('Отметка финиша должна быть позже старта');
+  return (to-from)/100;
+ }
+ const api={enabled,allows,result};
+ if(typeof module==='object'&&module.exports)module.exports=api;
+ else root.RecordManualFinish=api;
+})(typeof globalThis==='object'?globalThis:this);
