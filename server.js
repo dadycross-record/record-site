@@ -13,6 +13,7 @@ const { isRace, raceHistory } = require('./lib/race-history');
 const raceHeats = require('./lib/race-heats');
 const { cleanProtocol, cleanPdf } = require('./lib/race-protocol');
 const finance = require('./lib/finance');
+const manualFinish = require('./public/js/manual-finish');
 const { migrateFinance } = require('./lib/finance-schema');
 const recordCup = require('./data/record-cup-teams-2026.json');
 const archiveHistory = require('./lib/archive-history');
@@ -1680,14 +1681,27 @@ route('POST', '/api/admin/score', async (req, res, u, body) => {
   const reg = (await db.query('select * from registrations where id=$1', [str(body.reg, 40)])).rows[0];
   if (!reg) throw bad('Регистрация не найдена');
   if(!['owner','admin','judge'].includes(u.role)&&!(await headJudgeEvents(u)).includes(reg.event_id))throw new HttpError(403,'Нет доступа к результатам этого старта');
-  if (reg.status !== 'paid') throw bad('Результат можно внести после оплаты');
+  const manual=body.manualFinish!==undefined;
+  if(reg.status!=='paid'&&!(manual&&reg.event_id===raceHeats.EVENT_ID&&reg.status==='new'))
+    throw bad('Результат можно внести после оплаты');
   const ev = ((await rawContent()).EVENTS || []).find(e => e.id === reg.event_id);
   const w = ev && (ev.workouts || []).find(x => x.id === body.workout); if (!w) throw bad('Задание не найдено');
   if (w.divs && w.divs.length && !w.divs.includes(reg.div_id)) throw bad('У этой категории нет такого комплекса');
-  if (body.value === null || body.value === '') {
+  if(manual&&!manualFinish.allows(ev,reg.div_id,w))throw bad('Ручной финиш для этой категории выключен');
+  if(manual&&reg.status==='new'){
+    const saved=(await db.query('select plan from race_heat_plans where event_id=$1',[ev.id])).rows[0]?.plan;
+    const day=saved?.assignments?.['reg:'+reg.id]?.day;
+    if(!day||!saved.published?.[day])throw bad('У атлета пока нет опубликованного захода');
+  }
+  if (!manual&&(body.value === null || body.value === '')) {
     await db.query('delete from scores where reg_id=$1 and workout_id=$2', [reg.id, w.id]); dirty(); return { score: null };
   }
-  const value = checkValue(w.type, body.value);
+  let raw=body.value;
+  if(manual){
+    try { raw=manualFinish.result(body.manualFinish?.start,body.manualFinish?.finish); }
+    catch(e) { throw bad(e.message); }
+  }
+  const value = checkValue(w.type, raw);
   const r = await db.query(`insert into scores(reg_id, workout_id, value, video, state, reviewed_by) values ($1,$2,$3,null,'accepted',$4)
     on conflict (reg_id, workout_id) do update set value=excluded.value, state='accepted', reviewed_by=excluded.reviewed_by returning id, reg_id, workout_id, value, state`,
     [reg.id, w.id, JSON.stringify(value), u.email]);

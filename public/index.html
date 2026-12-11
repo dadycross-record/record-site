@@ -382,6 +382,11 @@ label.f{display:flex;flex-direction:column;gap:6px;font-size:12.5px;color:var(--
 .race-admin-results .resgrid [data-result-label]:not(.pen),.race-admin-results .resgrid th:not(.nm):not(.pen){text-align:center}
 .race-admin-results .resgrid td .inp{max-width:100%}
 .race-admin-results .resgrid td input[data-rsreg]{width:132px}
+.manual-finish-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;max-width:20rem}
+.manual-finish-fields .inp{width:100%;min-width:0;min-height:44px;font-size:16px}
+.manual-finish-fields button{grid-column:1/-1;justify-self:start;min-height:44px}
+.manual-finish-entry{margin-top:8px;cursor:pointer}
+.manual-finish-entry[open] summary{margin-bottom:6px}
 .race-admin-results .resgrid td.pen input{width:100%;min-width:0}
 @media(max-width:650px){
   .race-admin-results .resbar{grid-template-columns:minmax(0,1fr)}
@@ -944,6 +949,7 @@ h2.ch{font-family:var(--f-display);font-weight:800;font-size:clamp(24px,7vw,40px
 </div>
 
 <script src="/js/clubs.js?v=1"></script>
+<script src="/js/manual-finish.js?v=1"></script>
 <script src="/js/operations.js?v=1"></script>
 <script src="/js/finance.js?v=1"></script>
 <script>
@@ -2801,6 +2807,7 @@ function syncEv(){
   (ev.docs||[]).forEach((d,i)=>{ const el=g("docT"+i); if (el) d.title=el.value; });
   if (g("aSheet")) ev.sheetUrl=g("aSheet").value.trim();
   if(g("aFinder"))ev.teamFinder={enabled:g("aFinder").checked,telegram:g("aFinderTg").value.trim()};
+  if(g("aManualFinish"))ev.manualFinish=g("aManualFinish").checked;
   if (g("aCity")) ev.city=g("aCity").value.trim();
   if (g("aPlace")) ev.place=g("aPlace").value.trim();
 }
@@ -3618,6 +3625,8 @@ adminEvent(){
     <label class="f">Дата на плашке соревнования<input class="inp" id="aCardDate" value="${esc(ev.cardDateText||"")}" placeholder="12–13 ДЕКАБРЯ 2026"></label>
     <div class="muted tiny">Если оставить пустым, дата формируется автоматически из начала и окончания старта.</div>
     ${isRaceEvent(ev)?'<div class="rule small"><b>🏁 Режим ГОНКА</b> · отдельные абсолютный и возрастной зачёты, одно итоговое время. Обычный CrossFit-подсчёт других стартов не затронут.</div>':""}
+    ${ev.format==="onsite"&&!ev.permanent?`<label class="check"><input type="checkbox" id="aManualFinish" ${RecordManualFinish.enabled(ev)?"checked":""}><span>Ручной финиш</span></label>
+    <div class="muted tiny">Судья вводит отметки старта и финиша одного секундомера. Атлет видит итоговое время.${ev.id==="evmvwkp907"?" Для детей и категории «Первый старт».":""}</div>`:""}
     ${ev.permanent ? `<h2 class="sec">Месяцы лиги</h2>
       <div class="card" style="padding:4px 14px">${[...(ev.months||[])].reverse().map(m=>`<div class="arow"><div class="sp"><b>${monthTitle(m.id)} ${m.id.slice(0,4)}</b><div class="muted tiny">${ev.workouts.filter(w=>w.month===m.id).length} заданий · ${m.done?"итоги подведены":`итоги ${dHuman(monthEnd(m.id))}`}</div></div>${m.done?'<span class="chip ok">Итоги</span>':'<span class="chip live">Идёт</span>'}</div>`).join("")}</div>
       ${adm.mAsk ? `<div class="panel stack" style="margin:0"><div class="small">Закрыть ${MON_NOM[+curMonth(ev).id.slice(5,7)-1]}? Места месяца зафиксируются и уйдут в таблицу года, откроется ${MON_NOM[+nextMonthId(curMonth(ev).id).slice(5,7)-1]} — добавьте в него задания.</div><div class="row"><button class="btn sm" data-act="mcloseyes">Подвести итоги</button><button class="btn sm ghost" data-act="mcloseno">Отмена</button></div></div>`
@@ -3769,14 +3778,15 @@ adminResults(){
     ${protocols?`<details class="card race-results-protocols" ${protocols.open?"open":""}><summary>Импорт протоколов</summary><div data-protocol-slot></div></details>`:""}`:"";
   const R = adm.rq = adm.rq && adm.rq.ev===ev.id ? adm.rq : {ev:ev.id, q:"", div:"", miss:false};
   const owner = S.viewAs==="owner", pts = usesPoints(ev), q = R.q.trim().toLowerCase();
-  const paid = ADM.REGS.filter(o=>o.event===ev.id && o.status==="paid");
-  const divs = ev.divisions.filter(d=>paid.some(o=>o.div===d.id));
+  const eligible = ADM.REGS.filter(o=>o.event===ev.id&&(o.status==="paid"||
+    (o.status==="new"&&ev.id==="evmvwkp907"&&ev.workouts.some(w=>(!w.divs?.length||w.divs.includes(o.div))&&RecordManualFinish.allows(ev,o.div,w)))));
+  const divs = ev.divisions.filter(d=>eligible.some(o=>o.div===d.id));
   const sc = (regs, w) => { const x = ADM.SCORES.find(s=>regs.includes(s.reg) && s.workout===w && s.state!=="rejected"); return x ? x.value : null; };
   let total=0, done=0;
   const blocks = divs.filter(d=>!R.div || d.id===R.div).map(div=>{
-    const mon = ev.permanent ? curMonth(ev).id : undefined, ws = divWorkouts(ev, div.id).filter(w=>!ev.permanent || w.month===mon), regs = paid.filter(o=>o.div===div.id);
+    const mon = ev.permanent ? curMonth(ev).id : undefined, ws = divWorkouts(ev, div.id).filter(w=>!ev.permanent || w.month===mon), regs = eligible.filter(o=>o.div===div.id);
     let lines = div.type==="team" ? [...new Set(regs.filter(o=>o.team && (o.role||"main")==="main").map(o=>o.team))].map(tn=>{ const ms=regs.filter(o=>o.team===tn); return {name:tn, sub:ms.map(o=>`${(o.person||{}).last||""} ${((o.person||{}).first||"")[0]||""}.`).join(", "), reg:(ms.find(o=>o.captain)||ms[0]).id, regs:ms.map(o=>o.id), pubs:ms.map(o=>o.pub)}; })
-      : regs.map(o=>({name:`${(o.person||{}).last||""} ${(o.person||{}).first||""}`.trim(), sub:"", reg:o.id, regs:[o.id], pubs:[o.pub]}));
+      : regs.map(o=>({name:`${(o.person||{}).last||""} ${(o.person||{}).first||""}`.trim(), sub:"", reg:o.id, regs:[o.id], pubs:[o.pub], unpaid:o.status!=="paid"}));
     lines.sort((a,b)=>a.name.localeCompare(b.name,"ru"));
     lines.forEach(L=>{ L.vals = ws.map(w=>sc(L.regs, w.id)); });
     lines.forEach(L=>{ total += ws.length; done += L.vals.filter(v=>v!==null).length; });
@@ -3789,7 +3799,7 @@ adminResults(){
     return `<h2 class="sec" style="display:flex;justify-content:space-between;gap:10px;align-items:baseline"><span>${esc(div.name)}</span><span class="muted tiny" style="text-transform:none;letter-spacing:0">внесено ${nDone} из ${nAll}</span></h2>
     ${ws.length?`<div class="card tbl-wrap resgrid-wrap" style="padding:0"><table class="tbl resgrid"><thead><tr><th class="nm">${div.type==="team"?"Команда":"Атлет"}</th>${ws.map(w=>`<th title="${esc(w.name)}">${race&&w.type==="time"?"Итоговое время":esc(w.name.split(" · ")[0])}${race&&w.type==="time"?"":`<div class="muted tiny" style="font-weight:400;text-transform:none;letter-spacing:0">${{time:"время / повт.",reps:"повторения",load:"кг",place:"место"}[w.type]||""}${w.cap?" · "+Math.floor(w.cap/60)+":"+String(w.cap%60).padStart(2,"0"):""}</div>`}</th>`).join("")}${race?"":'<th class="num">Итог</th>'}${owner?'<th class="pen">Штраф<div class="muted tiny" style="font-weight:400;text-transform:none;letter-spacing:0">видите только вы</div></th>':""}</tr></thead><tbody>
       ${lines.map(L=>{ const r=rk(L); return `<tr><td class="nm"><b>${esc(L.name)}</b>${L.sub?`<div class="muted tiny">${esc(L.sub)}</div>`:""}${q&&!R.div?`<div class="muted tiny">${esc(div.name)}</div>`:""}</td>
-        ${ws.map((w,wi)=>{ const v=L.vals[wi]; return `<td data-result-label="${race&&w.type==="time"?"Итоговое время":esc(w.name.split(" · ")[0])}"><input class="inp mono ${v===null?"miss":""}" data-rsreg="${L.reg}" data-rsw="${w.id}" data-rsev="${ev.id}" value="${esc(race&&w.type==="time"&&typeof v==="number"?raceFinishTime(v):resInput(w.type,v))}" placeholder="${v===null?"—":""}" inputmode="${w.type==="time"?"text":"decimal"}" autocomplete="off" aria-label="${esc(L.name)} · ${esc(w.name)}">${!race&&v!==null&&r?`<div class="muted tiny rsmeta">#${r.wr[wi]}${pts?" · "+r.wp[wi]:""}</div>`:""}${judgeInput(ev,L.reg,w.id)}</td>`; }).join("")}
+        ${ws.map((w,wi)=>{ const v=L.vals[wi]; return `<td data-result-label="${race&&w.type==="time"?"Итоговое время":esc(w.name.split(" · ")[0])}"><input class="inp mono ${v===null?"miss":""}" data-rsreg="${L.reg}" data-rsw="${w.id}" data-rsev="${ev.id}" value="${esc(race&&w.type==="time"&&typeof v==="number"?raceFinishTime(v):resInput(w.type,v))}" placeholder="${v===null?"—":""}" inputmode="${w.type==="time"?"text":"decimal"}" autocomplete="off" aria-label="${esc(L.name)} · ${esc(w.name)}" ${L.unpaid?"readonly":""}>${RecordManualFinish.allows(ev,div.id,w)?manualFinishForm(L,w):""}${!race&&v!==null&&r?`<div class="muted tiny rsmeta">#${r.wr[wi]}${pts?" · "+r.wp[wi]:""}</div>`:""}${judgeInput(ev,L.reg,w.id)}</td>`; }).join("")}
         ${race?"":`<td class="num mono" data-result-label="Итог">${r&&L.vals.some(v=>v!==null)?`<b>${r.place}</b><div class="muted tiny">${pts?r.pts+" б.":"Σ "+r.pts}</div>`:"—"}</td>`}
         ${owner?`<td class="pen" data-result-label="Штраф"><input class="inp" data-pen="${L.reg}" aria-label="Штраф · ${esc(L.name)}" value="${esc((ADM.PENALTIES||{})[L.reg]||"")}" placeholder="Нарушение, решение…" maxlength="500" autocomplete="off"></td>`:""}</tr>`; }).join("")}
     </tbody></table></div>`:'<div class="empty">У категории нет комплексов — добавьте их в редакторе старта</div>'}`;
@@ -3800,7 +3810,8 @@ adminResults(){
     <div class="row wrap" style="gap:8px;margin:10px 0 4px;align-items:center"><div class="pills" role="tablist" style="margin:0"><button role="tab" aria-selected="${!R.miss}" data-rqmiss="0">Все</button><button role="tab" aria-selected="${R.miss}" data-rqmiss="1">Не внесено</button></div>
       <span class="muted small">Внесено <b>${done}</b> из <b>${total}</b></span><span class="sp"></span><button class="btn sm ghost" data-lbev="${ev.id}">Лидерборд</button>${["owner","admin"].includes(S.viewAs)?`<button class="btn sm ghost" data-act="rsxlsx">Excel</button>`:""}</div>
     <div class="muted tiny" style="margin-bottom:6px">${race?'Итоговое время, например <b>12:54,15</b> или <b>2:43:39</b>. Enter сохраняет время и переводит к следующему атлету. Публикация заходов не требуется.':'Время до сотых — <b>12:54,15</b>; не уложился в лимит — число повторений; вес — кг. Сохраняется само по Enter или при переходе к другому полю; Enter — к следующему атлету. Пустое поле с жёлтой рамкой — результата ещё нет.'}</div>
-    ${judgeFilter(ev)}${divs.length ? (blocks || '<div class="empty">Никого не нашли</div>') : '<div class="empty">Нет оплаченных участников — вносить результаты пока некому.</div>'}${judgingPanel(ev)}</div>`,after:()=>{
+    ${RecordManualFinish.enabled(ev)?'<p class="muted small">Раскройте «Ручной финиш» в строке атлета и внесите две отметки общего секундомера.</p>':""}
+    ${judgeFilter(ev)}${divs.length ? (blocks || '<div class="empty">Никого не нашли</div>') : '<div class="empty">Пока нет участников для внесения результатов.</div>'}${judgingPanel(ev)}</div>`,after:()=>{
     if(!protocols)return;
     const details=view.querySelector(".race-results-protocols");
     const slot=details.querySelector("[data-protocol-slot]");
@@ -4699,6 +4710,38 @@ function resultsTab(ev){
     </tbody></table></div>
     <div class="row wrap" style="margin-top:12px"><button class="btn sm" data-lbopen="${ev.id}|${div.id}">Открыть лидерборд категории</button>${["owner","admin"].includes(S.viewAs)?`<button class="btn sm ghost" data-act="rsxlsx">Скачать лидерборд в Excel</button>`:""}</div>${judgeFilter(ev)}${judgingPanel(ev)}`;
 }
+function manualFinishForm(line,workout){
+  return `<details class="manual-finish-entry"><summary class="small">Ручной финиш</summary>
+    <form class="manual-finish-fields" data-manual-finish data-reg="${esc(line.reg)}" data-workout="${esc(workout.id)}">
+      <label class="f">Старт<input class="inp mono" name="start" type="text" placeholder="00:10:00" autocomplete="off" maxlength="12" required></label>
+      <label class="f">Финиш<input class="inp mono" name="finish" type="text" placeholder="00:36:42" autocomplete="off" maxlength="12" required></label>
+      <button class="btn sm ghost" type="submit">Сохранить итог</button>
+    </form></details>`;
+}
+async function saveManualFinish(form){
+  const {reg,workout}=form.dataset;
+  const start=form.elements.namedItem("start"),finish=form.elements.namedItem("finish"),button=form.querySelector("button");
+  if(button.disabled)return;
+  button.disabled=true;
+  try{
+    const r=await api("POST","/api/admin/score",{reg,workout,manualFinish:{start:start.value,finish:finish.value}});
+    ADM.SCORES=ADM.SCORES.filter(x=>!(x.reg===reg&&x.workout===workout));
+    ADM.SCORES.push(r.score);
+    const input=form.closest("td").querySelector("[data-rsreg]");
+    const ev=EVENTS.find(e=>e.id===input.dataset.rsev);
+    input.value=isRaceEvent(ev)?raceFinishTime(r.score.value):resInput("time",r.score.value);
+    input.classList.remove("miss","err");
+    delete JUDGING[input.dataset.rsev];
+    form.reset();
+    form.closest("details").open=false;
+    toast("Итог сохранён · "+input.value);
+    await loadContent();
+  }catch(err){
+    toast(err.message);
+  }finally{
+    button.disabled=false;
+  }
+}
 async function saveResult(input){
   const ev=EVENTS.find(e=>e.id===input.dataset.rsev)||curEv(), wid=input.dataset.rsw||(adm.rs&&adm.rs.w), w=(ev.workouts||[]).find(x=>x.id===wid), reg=input.dataset.rsreg, raw=input.value.trim();
   if (!w) return false;
@@ -5390,6 +5433,7 @@ document.addEventListener("input", e=>{
 });
 document.addEventListener("submit", e=>{
   e.preventDefault();
+  if(e.target.matches("[data-manual-finish]"))return saveManualFinish(e.target);
   const g=id=>document.getElementById(id);
   if (e.target.id==="fTeamMessage"){
     const P=S.p, el=g("teamMessageText"), value=(el?.value||"").trim();
