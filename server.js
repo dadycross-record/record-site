@@ -553,6 +553,15 @@ const raceHeatEvent = async id => {
 const raceHeatRegistrations = async (ev,q=db.query.bind(db)) =>
  (await q(`select id, pub, event_id, div_id, person, team, status, paid, due, waiver, who, user_id, athlete_user, created_at from registrations where event_id=$1 and status in ${ACTIVE} order by created_at,id`,[ev.id])).rows;
 const raceHeatAllowed = async (u,event)=>!!u&&(['owner','admin'].includes(u.role)||(await headJudgeEvents(u)).includes(event));
+async function manualRaceStarts(ev){
+ if(!manualFinish.enabled(ev))return {};
+ const saved=(await db.query('select plan from race_heat_plans where event_id=$1',[ev.id])).rows[0]?.plan;
+ if(!saved||!Object.values(saved.published||{}).some(Boolean))return {};
+ const board=raceHeats.build(ev,await raceHeatRegistrations(ev),saved);
+ return Object.fromEntries(Object.entries(board.days).filter(([day])=>board.published[day])
+  .flatMap(([day,rows])=>rows.filter(row=>row.locked&&!row.team&&manualFinish.allows(ev,row.divId,{type:'time'}))
+   .map(row=>[row.ids[0],{start:row.start,firstStart:board.publishedStart[day]}])));
+}
 // The published snapshot is incrementally extended for new registrants only. Existing
 // wave/time/number allocations remain locked, even if a participant cancels.
 async function raceHeatView(ev,u,{officialOnly=false,publishedOnly=false}={}){
@@ -1558,11 +1567,13 @@ route('GET', '/api/admin/state', async (req, res, u) => {
   const pending = (await db.query(`select s.id, s.workout_id, s.value, s.video, s.state, s.created_at, r.id reg, r.event_id, r.div_id, r.person, r.team
     from scores s join registrations r on r.id=s.reg_id where s.state='pending' order by s.created_at`)).rows
     .map(s => ({ id: s.id, workout: s.workout_id, value: s.value, video: s.video, reg: s.reg, event: s.event_id, div: s.div_id, team: s.team, name: `${s.person.last || ''} ${s.person.first || ''}`.trim() }));
-  await publicContent();
+  const current=await publicContent();
+  const canReadRace=['owner','admin','judge'].includes(u.role)||headEvents.includes(raceHeats.EVENT_ID);
+  const MANUAL_FINISH_STARTS=canReadRace?await manualRaceStarts(current.payload.EVENTS.find(e=>e.id===raceHeats.EVENT_ID)):{};
   const DRAFT_RESULTS = lastDraftResults;
   if (u.role === 'judge' || !['owner','admin'].includes(u.role)) {
     const rr = (await db.query(`select id, pub, event_id, div_id, person, team, status, team_role from registrations where status in ${ACTIVE} order by created_at`)).rows;
-    return { role: u.role, HEAD_EVENTS:headEvents, PENDING: pending.filter(s=>u.role==='judge'||headEvents.includes(s.event)), DRAFT_RESULTS:Object.fromEntries(Object.entries(DRAFT_RESULTS).filter(([k])=>u.role==='judge'||headEvents.includes(k.split(/[:@]/)[0]))), SCORES: (await db.query('select id, reg_id, workout_id, value, state from scores')).rows.map(scoreOut).filter(s=>u.role==='judge'||rr.some(r=>r.id===s.reg&&headEvents.includes(r.event_id))),
+    return { role: u.role, HEAD_EVENTS:headEvents, MANUAL_FINISH_STARTS, PENDING: pending.filter(s=>u.role==='judge'||headEvents.includes(s.event)), DRAFT_RESULTS:Object.fromEntries(Object.entries(DRAFT_RESULTS).filter(([k])=>u.role==='judge'||headEvents.includes(k.split(/[:@]/)[0]))), SCORES: (await db.query('select id, reg_id, workout_id, value, state from scores')).rows.map(scoreOut).filter(s=>u.role==='judge'||rr.some(r=>r.id===s.reg&&headEvents.includes(r.event_id))),
       REGS: rr.filter(r=>u.role==='judge'||headEvents.includes(r.event_id)).map(r => ({ id: r.id, pub: r.pub, event: r.event_id, div: r.div_id, person: { first: r.person.first, last: r.person.last, gender: r.person.gender }, team: r.team, status: r.status, role: r.team_role })) };
   }
   const promos = (await db.query("select data->'PROMOS' as promos from content where id=1")).rows[0]?.promos || [];
@@ -1571,7 +1582,7 @@ route('GET', '/api/admin/state', async (req, res, u) => {
   const leads = (await db.query('select * from leads order by created_at desc')).rows;
   const regs = (await db.query('select r.*, u.email, (t.id is not null) is_cap from registrations r left join users u on u.id=r.user_id left join teams t on t.captain_reg=r.id where r.archived_at is null order by r.created_at')).rows;
   return {
-    role: u.role, HEAD_EVENTS:headEvents,
+    role: u.role, HEAD_EVENTS:headEvents, MANUAL_FINISH_STARTS,
     PROMOS: promos.map(p => ({ ...p, used: used[p.code] || 0 })),
     ACCESS: [{ email: u.role === 'owner' ? u.email : '', name: 'Владелец', role: 'owner' }, ...staff],
     CLUB_LEADS: leads.map(l => ({ id: l.id, date: new Date(l.created_at.getTime() + 8 * 3600e3).toISOString().slice(0, 10), name: l.name, phone: l.phone, dir: l.dir, who: l.who, age: l.age, time: l.pref_time, status: l.status })),
@@ -1688,17 +1699,16 @@ route('POST', '/api/admin/score', async (req, res, u, body) => {
   const w = ev && (ev.workouts || []).find(x => x.id === body.workout); if (!w) throw bad('Задание не найдено');
   if (w.divs && w.divs.length && !w.divs.includes(reg.div_id)) throw bad('У этой категории нет такого комплекса');
   if(manual&&!manualFinish.allows(ev,reg.div_id,w))throw bad('Ручной финиш для этой категории выключен');
-  if(manual&&reg.status==='new'){
-    const saved=(await db.query('select plan from race_heat_plans where event_id=$1',[ev.id])).rows[0]?.plan;
-    const day=saved?.assignments?.['reg:'+reg.id]?.day;
-    if(!day||!saved.published?.[day])throw bad('У атлета пока нет опубликованного захода');
-  }
   if (!manual&&(body.value === null || body.value === '')) {
     await db.query('delete from scores where reg_id=$1 and workout_id=$2', [reg.id, w.id]); dirty(); return { score: null };
   }
   let raw=body.value;
   if(manual){
-    try { raw=manualFinish.result(body.manualFinish?.start,body.manualFinish?.finish); }
+    const heat=ev.id===raceHeats.EVENT_ID?(await manualRaceStarts(ev))[reg.id]:null;
+    if(ev.id===raceHeats.EVENT_ID&&!heat)throw bad('У атлета пока нет опубликованного захода');
+    if(heat&&body.manualFinish?.start!==heat.start)throw bad('Время захода изменилось. Обновите страницу');
+    try { raw=heat?manualFinish.heatResult(heat.start,heat.firstStart,body.manualFinish?.finish):
+      manualFinish.result(body.manualFinish?.start,body.manualFinish?.finish); }
     catch(e) { throw bad(e.message); }
   }
   const value = checkValue(w.type, raw);

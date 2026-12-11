@@ -16,13 +16,22 @@
    Number(fraction.padEnd(2,'0'));
  }
 
- function result(start,finish) {
-  const from=centiseconds(start),to=centiseconds(finish);
+ function difference(from,to) {
   if(from===null||to===null)throw Error('Введите обе отметки секундомера, например 00:10:00 и 00:36:42');
   if(to<=from)throw Error('Отметка финиша должна быть позже старта');
   return (to-from)/100;
  }
- const api={enabled,allows,result};
+ const result=(start,finish)=>difference(centiseconds(start),centiseconds(finish));
+ function heatResult(start,firstStart,finish) {
+  const clock=/^([01]\d|2[0-3]):[0-5]\d$/;
+  if(!clock.test(start)||!clock.test(firstStart))throw Error('Проверьте время опубликованного захода');
+  const offset=centiseconds(start+':00')-centiseconds(firstStart+':00');
+  if(offset<0)throw Error('Заход начинается раньше запуска секундомера');
+  const to=centiseconds(finish);
+  if(to===null)throw Error('Введите показание секундомера на финише, например 00:36:42');
+  return difference(offset,to);
+ }
+ const api={enabled,allows,result,heatResult};
  if(typeof module==='object'&&module.exports)module.exports=api;
  else root.RecordManualFinish=api;
 })(typeof globalThis==='object'?globalThis:this);

@@ -384,6 +384,7 @@ label.f{display:flex;flex-direction:column;gap:6px;font-size:12.5px;color:var(--
 .race-admin-results .resgrid td input[data-rsreg]{width:132px}
 .manual-finish-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;max-width:20rem}
 .manual-finish-fields .inp{width:100%;min-width:0;min-height:44px;font-size:16px}
+.manual-finish-fields .manual-finish-note{grid-column:1/-1}
 .manual-finish-fields button{grid-column:1/-1;justify-self:start;min-height:44px}
 .manual-finish-entry{margin-top:8px;cursor:pointer}
 .manual-finish-entry[open] summary{margin-bottom:6px}
@@ -949,7 +950,7 @@ h2.ch{font-family:var(--f-display);font-weight:800;font-size:clamp(24px,7vw,40px
 </div>
 
 <script src="/js/clubs.js?v=1"></script>
-<script src="/js/manual-finish.js?v=1"></script>
+<script src="/js/manual-finish.js?v=2"></script>
 <script src="/js/operations.js?v=1"></script>
 <script src="/js/finance.js?v=1"></script>
 <script>
@@ -3626,7 +3627,7 @@ adminEvent(){
     <div class="muted tiny">Если оставить пустым, дата формируется автоматически из начала и окончания старта.</div>
     ${isRaceEvent(ev)?'<div class="rule small"><b>🏁 Режим ГОНКА</b> · отдельные абсолютный и возрастной зачёты, одно итоговое время. Обычный CrossFit-подсчёт других стартов не затронут.</div>':""}
     ${ev.format==="onsite"&&!ev.permanent?`<label class="check"><input type="checkbox" id="aManualFinish" ${RecordManualFinish.enabled(ev)?"checked":""}><span>Ручной финиш</span></label>
-    <div class="muted tiny">Судья вводит отметки старта и финиша одного секундомера. Атлет видит итоговое время.${ev.id==="evmvwkp907"?" Для детей и категории «Первый старт».":""}</div>`:""}
+    <div class="muted tiny">${ev.id==="evmvwkp907"?"Для детей и категории «Первый старт». Время старта берётся из заходов. Судья вводит показание общего секундомера на финише.":"Судья вводит отметки старта и финиша одного секундомера."} Атлет видит итоговое время.</div>`:""}
     ${ev.permanent ? `<h2 class="sec">Месяцы лиги</h2>
       <div class="card" style="padding:4px 14px">${[...(ev.months||[])].reverse().map(m=>`<div class="arow"><div class="sp"><b>${monthTitle(m.id)} ${m.id.slice(0,4)}</b><div class="muted tiny">${ev.workouts.filter(w=>w.month===m.id).length} заданий · ${m.done?"итоги подведены":`итоги ${dHuman(monthEnd(m.id))}`}</div></div>${m.done?'<span class="chip ok">Итоги</span>':'<span class="chip live">Идёт</span>'}</div>`).join("")}</div>
       ${adm.mAsk ? `<div class="panel stack" style="margin:0"><div class="small">Закрыть ${MON_NOM[+curMonth(ev).id.slice(5,7)-1]}? Места месяца зафиксируются и уйдут в таблицу года, откроется ${MON_NOM[+nextMonthId(curMonth(ev).id).slice(5,7)-1]} — добавьте в него задания.</div><div class="row"><button class="btn sm" data-act="mcloseyes">Подвести итоги</button><button class="btn sm ghost" data-act="mcloseno">Отмена</button></div></div>`
@@ -3799,7 +3800,7 @@ adminResults(){
     return `<h2 class="sec" style="display:flex;justify-content:space-between;gap:10px;align-items:baseline"><span>${esc(div.name)}</span><span class="muted tiny" style="text-transform:none;letter-spacing:0">внесено ${nDone} из ${nAll}</span></h2>
     ${ws.length?`<div class="card tbl-wrap resgrid-wrap" style="padding:0"><table class="tbl resgrid"><thead><tr><th class="nm">${div.type==="team"?"Команда":"Атлет"}</th>${ws.map(w=>`<th title="${esc(w.name)}">${race&&w.type==="time"?"Итоговое время":esc(w.name.split(" · ")[0])}${race&&w.type==="time"?"":`<div class="muted tiny" style="font-weight:400;text-transform:none;letter-spacing:0">${{time:"время / повт.",reps:"повторения",load:"кг",place:"место"}[w.type]||""}${w.cap?" · "+Math.floor(w.cap/60)+":"+String(w.cap%60).padStart(2,"0"):""}</div>`}</th>`).join("")}${race?"":'<th class="num">Итог</th>'}${owner?'<th class="pen">Штраф<div class="muted tiny" style="font-weight:400;text-transform:none;letter-spacing:0">видите только вы</div></th>':""}</tr></thead><tbody>
       ${lines.map(L=>{ const r=rk(L); return `<tr><td class="nm"><b>${esc(L.name)}</b>${L.sub?`<div class="muted tiny">${esc(L.sub)}</div>`:""}${q&&!R.div?`<div class="muted tiny">${esc(div.name)}</div>`:""}</td>
-        ${ws.map((w,wi)=>{ const v=L.vals[wi]; return `<td data-result-label="${race&&w.type==="time"?"Итоговое время":esc(w.name.split(" · ")[0])}"><input class="inp mono ${v===null?"miss":""}" data-rsreg="${L.reg}" data-rsw="${w.id}" data-rsev="${ev.id}" value="${esc(race&&w.type==="time"&&typeof v==="number"?raceFinishTime(v):resInput(w.type,v))}" placeholder="${v===null?"—":""}" inputmode="${w.type==="time"?"text":"decimal"}" autocomplete="off" aria-label="${esc(L.name)} · ${esc(w.name)}" ${L.unpaid?"readonly":""}>${RecordManualFinish.allows(ev,div.id,w)?manualFinishForm(L,w):""}${!race&&v!==null&&r?`<div class="muted tiny rsmeta">#${r.wr[wi]}${pts?" · "+r.wp[wi]:""}</div>`:""}${judgeInput(ev,L.reg,w.id)}</td>`; }).join("")}
+        ${ws.map((w,wi)=>{ const v=L.vals[wi]; return `<td data-result-label="${race&&w.type==="time"?"Итоговое время":esc(w.name.split(" · ")[0])}"><input class="inp mono ${v===null?"miss":""}" data-rsreg="${L.reg}" data-rsw="${w.id}" data-rsev="${ev.id}" value="${esc(race&&w.type==="time"&&typeof v==="number"?raceFinishTime(v):resInput(w.type,v))}" placeholder="${v===null?"—":""}" inputmode="${w.type==="time"?"text":"decimal"}" autocomplete="off" aria-label="${esc(L.name)} · ${esc(w.name)}" ${L.unpaid?"readonly":""}>${RecordManualFinish.allows(ev,div.id,w)?manualFinishForm(ev,L,w):""}${!race&&v!==null&&r?`<div class="muted tiny rsmeta">#${r.wr[wi]}${pts?" · "+r.wp[wi]:""}</div>`:""}${judgeInput(ev,L.reg,w.id)}</td>`; }).join("")}
         ${race?"":`<td class="num mono" data-result-label="Итог">${r&&L.vals.some(v=>v!==null)?`<b>${r.place}</b><div class="muted tiny">${pts?r.pts+" б.":"Σ "+r.pts}</div>`:"—"}</td>`}
         ${owner?`<td class="pen" data-result-label="Штраф"><input class="inp" data-pen="${L.reg}" aria-label="Штраф · ${esc(L.name)}" value="${esc((ADM.PENALTIES||{})[L.reg]||"")}" placeholder="Нарушение, решение…" maxlength="500" autocomplete="off"></td>`:""}</tr>`; }).join("")}
     </tbody></table></div>`:'<div class="empty">У категории нет комплексов — добавьте их в редакторе старта</div>'}`;
@@ -3810,7 +3811,7 @@ adminResults(){
     <div class="row wrap" style="gap:8px;margin:10px 0 4px;align-items:center"><div class="pills" role="tablist" style="margin:0"><button role="tab" aria-selected="${!R.miss}" data-rqmiss="0">Все</button><button role="tab" aria-selected="${R.miss}" data-rqmiss="1">Не внесено</button></div>
       <span class="muted small">Внесено <b>${done}</b> из <b>${total}</b></span><span class="sp"></span><button class="btn sm ghost" data-lbev="${ev.id}">Лидерборд</button>${["owner","admin"].includes(S.viewAs)?`<button class="btn sm ghost" data-act="rsxlsx">Excel</button>`:""}</div>
     <div class="muted tiny" style="margin-bottom:6px">${race?'Итоговое время, например <b>12:54,15</b> или <b>2:43:39</b>. Enter сохраняет время и переводит к следующему атлету. Публикация заходов не требуется.':'Время до сотых — <b>12:54,15</b>; не уложился в лимит — число повторений; вес — кг. Сохраняется само по Enter или при переходе к другому полю; Enter — к следующему атлету. Пустое поле с жёлтой рамкой — результата ещё нет.'}</div>
-    ${RecordManualFinish.enabled(ev)?'<p class="muted small">Раскройте «Ручной финиш» в строке атлета и внесите две отметки общего секундомера.</p>':""}
+    ${RecordManualFinish.enabled(ev)?'<p class="muted small">Раскройте «Ручной финиш» в строке атлета и внесите показание секундомера.</p>':""}
     ${judgeFilter(ev)}${divs.length ? (blocks || '<div class="empty">Никого не нашли</div>') : '<div class="empty">Пока нет участников для внесения результатов.</div>'}${judgingPanel(ev)}</div>`,after:()=>{
     if(!protocols)return;
     const details=view.querySelector(".race-results-protocols");
@@ -4324,7 +4325,7 @@ async function loadSession(background){
 }
 async function loadAdmin(){
   const a = await api("GET","/api/admin/state");
-  ADM = {REGS:a.REGS||[], PENDING:a.PENDING||[], SCORES:a.SCORES||[], CREW:a.CREW||[], CREW_CFG:a.CREW_CFG||{}, WAIVERS:a.WAIVERS||["Рекорд Талант"], DRAFT_RESULTS:a.DRAFT_RESULTS||null, KID_DUPES:a.KID_DUPES||[], PENALTIES:a.PENALTIES||{}};
+  ADM = {MANUAL_FINISH_STARTS:a.MANUAL_FINISH_STARTS||{}, REGS:a.REGS||[], PENDING:a.PENDING||[], SCORES:a.SCORES||[], CREW:a.CREW||[], CREW_CFG:a.CREW_CFG||{}, WAIVERS:a.WAIVERS||["Рекорд Талант"], DRAFT_RESULTS:a.DRAFT_RESULTS||null, KID_DUPES:a.KID_DUPES||[], PENALTIES:a.PENALTIES||{}};
   if (a.PROMOS) PROMOS = a.PROMOS;
   if (a.CLUB_LEADS) CLUB_LEADS = a.CLUB_LEADS;
   adminReady=true;
@@ -4710,11 +4711,14 @@ function resultsTab(ev){
     </tbody></table></div>
     <div class="row wrap" style="margin-top:12px"><button class="btn sm" data-lbopen="${ev.id}|${div.id}">Открыть лидерборд категории</button>${["owner","admin"].includes(S.viewAs)?`<button class="btn sm ghost" data-act="rsxlsx">Скачать лидерборд в Excel</button>`:""}</div>${judgeFilter(ev)}${judgingPanel(ev)}`;
 }
-function manualFinishForm(line,workout){
+function manualFinishForm(ev,line,workout){
+  const heat=ev.id==="evmvwkp907"?ADM.MANUAL_FINISH_STARTS?.[line.reg]:null;
+  if(ev.id==="evmvwkp907"&&!heat)return '<div class="muted small">Ручной финиш появится после публикации захода</div>';
   return `<details class="manual-finish-entry"><summary class="small">Ручной финиш</summary>
     <form class="manual-finish-fields" data-manual-finish data-reg="${esc(line.reg)}" data-workout="${esc(workout.id)}">
-      <label class="f">Старт<input class="inp mono" name="start" type="text" placeholder="00:10:00" autocomplete="off" maxlength="12" required></label>
-      <label class="f">Финиш<input class="inp mono" name="finish" type="text" placeholder="00:36:42" autocomplete="off" maxlength="12" required></label>
+      ${heat?`<div class="muted small manual-finish-note">Секундомер запущен в ${esc(heat.firstStart)}</div>`:""}
+      <label class="f">${heat?"Время захода":"Старт"}<input class="inp mono" name="start" type="text" value="${esc(heat?.start||"")}" ${heat?"readonly":'placeholder="00:10:00"'} autocomplete="off" maxlength="12" required></label>
+      <label class="f">${heat?"Финиш по секундомеру":"Финиш"}<input class="inp mono" name="finish" type="text" placeholder="00:36:42" autocomplete="off" maxlength="12" required></label>
       <button class="btn sm ghost" type="submit">Сохранить итог</button>
     </form></details>`;
 }
