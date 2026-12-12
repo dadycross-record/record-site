@@ -1924,7 +1924,7 @@ function raceSplitDashboard(stages,ageGroup,runMeters=1000,running=null){
    <div class="race-stage-line muted" role="row"><span role="columnheader">Этап</span><span role="columnheader">Время</span><span role="columnheader" aria-label="В категории">Кат.</span><span role="columnheader" aria-label="По возрасту">${esc(ageLabel)}</span></div>
    ${Array.from({length:8},(_,i)=>{
      const stage=stages[i]||{};
-     return stageLine(shortRun?`Бег ${i+1} · 500 м`:`Км ${i+1}`,stage.run,maxRun,true,stage.runCategoryPlace,stage.runAgePlace,stage.runBest)+stageLine(`${i+1}. ${stage.station || "Станция"}`,stage.stationTime,maxStation,false,stage.categoryPlace,stage.agePlace);
+     return stageLine(shortRun?`Бег ${i+1} · 500 м`:`${i+1} км`,stage.run,maxRun,true,stage.runCategoryPlace,stage.runAgePlace,stage.runBest)+stageLine(`${i+1}. ${stage.station || "Станция"}`,stage.stationTime,maxStation,false,stage.categoryPlace,stage.agePlace);
    }).join("")}</div>
    <p class="muted tiny" style="margin-top:8px">На каждом этапе сравниваем финишировавших с отметкой времени. Место по бегу считаем по сумме всех 8 отрезков без штрафов. Лучшее время показано по категории.</p></details>`;
 }
