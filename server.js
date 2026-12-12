@@ -526,7 +526,7 @@ route('GET', '/api/race/history/:registration', async (req, res, u, body, params
   const categoryRegs = registrations.filter(reg => reg.event_id === event.id && reg.div_id === division.id);
   const ownPubs = new Set(row.publicId);
   const ownRegs = categoryRegs.filter(reg => ownPubs.has(reg.pub)).map(reg => reg.id);
-  let stages = [];
+  let stages = [], running = null;
   if (ownRegs.length) {
     const { rows } = await db.query(`select p.reg_id, p.protocol->'stages' as stages
       from race_protocols p join registrations r on r.id=p.reg_id
@@ -534,13 +534,13 @@ route('GET', '/api/race/history/:registration', async (req, res, u, body, params
         select 1 from race_protocols own where own.event_id=p.event_id and own.reg_id in
           (select jsonb_array_elements_text($3::jsonb))
       ) order by p.created_at,p.reg_id`, [event.id, division.id, JSON.stringify(ownRegs)]);
-    stages = raceStageResults(row, division.entries, categoryRegs, rows);
+    ({ stages, running } = raceStageResults(row, division.entries, categoryRegs, rows));
   }
   return {
     event: event.name, category: division.name, level: division.level, row,
     history: index.forRegistration(order.id),
     runMeters: division.kind === "first" ? 500 : 1000,
-    stages
+    stages, running
   };
 });
 
