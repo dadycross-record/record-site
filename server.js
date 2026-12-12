@@ -861,7 +861,10 @@ async function raceFinishesForOrders(regs) {
       for (const row of division.entries) {
         if (!row.complete || row.seconds === null) continue;
         for (const pub of row.publicId) {
-          if (own.has(pub)) finishes.set(own.get(pub), { seconds: row.seconds, place: row.absolutePlace });
+          if (own.has(pub)) finishes.set(own.get(pub), {
+            seconds: row.seconds, place: row.absolutePlace,
+            ageGroup: row.ageGroup, agePlace: row.agePlace
+          });
         }
       }
     }
