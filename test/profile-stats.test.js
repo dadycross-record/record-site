@@ -30,3 +30,17 @@ test('profile statistics separate parent, children, shared and transferred histo
   const source = fs.readFileSync(require.resolve('../src/index.src.html'), 'utf8');
   assert.equal(source.slice(source.indexOf('function performanceGroups(){'), source.indexOf('function myPlace(o){')), helpers);
 });
+
+test('a confirmed race finish leaves only the other registration upcoming during an open race', () => {
+  const html = fs.readFileSync(require.resolve('../public/index.html'), 'utf8');
+  const context = vm.createContext({
+    ACTIVE_ST: ['paid'], EVENTS: [{ id: 'race', status: 'open' }],
+    leaderboard: () => ({ rows: [] })
+  });
+  vm.runInContext(html.slice(html.indexOf('function performanceStats('), html.indexOf('function syncProfile(')), context);
+  const stats = context.performanceStats([
+    { event: 'race', status: 'paid', raceFinish: { seconds: 4791, place: 4 } },
+    { event: 'race', status: 'paid' }
+  ]);
+  assert.deepEqual({...stats}, { starts: 2, upcoming: 1, best: 4 });
+});

@@ -848,16 +848,39 @@ route('GET', '/api/session', async (req, res, u) => {
   };
 });
 const ownRegistrations = `(user_id=$1 or athlete_user=$1 or (who <> 'me' and who in (select kid_id from kid_guardians where user_id=$1)))`;
+async function raceFinishesForOrders(regs) {
+  const finishes = new Map();
+  if (!regs.length) return finishes;
+  const ids = new Set(regs.map(r => r.event_id));
+  const events = publishedRaces((await rawContent()).EVENTS || []).filter(e => ids.has(e.id));
+  if (!events.length) return finishes;
+  const { registrations, scores } = await raceData(events);
+  const own = new Map(regs.map(r => [r.pub, r.id]));
+  for (const event of events) {
+    for (const division of raceBoard(event, registrations, scores).divisions) {
+      for (const row of division.entries) {
+        if (!row.complete || row.seconds === null) continue;
+        for (const pub of row.publicId) {
+          if (own.has(pub)) finishes.set(own.get(pub), { seconds: row.seconds, place: row.absolutePlace });
+        }
+      }
+    }
+  }
+  return finishes;
+}
+
 async function myOrders(uid) {
   const regs=(await db.query(`select * from registrations where ${ownRegistrations} order by created_at`,[uid])).rows;
   const ops=(await db.query(`select f.* from financial_operations f where f.reg_id in
     (select id from registrations where ${ownRegistrations}) order by f.created_at desc,f.id desc`,[uid])).rows;
   const rows=new Map(finance.report(regs,ops).rows.map(r=>[r.id,r]));
-  const heats=await raceHeatsForOrders(regs);
+  const finishes = await raceFinishesForOrders(regs);
+  const heats=await raceHeatsForOrders(regs.filter(r => !finishes.has(r.id)));
   return regs.map(r=>{
     const f=rows.get(r.id);
     return { ...orderOut(r), mine: Number(r.user_id) === Number(uid),
       self: (r.who === 'me' && Number(r.user_id) === Number(uid)) || Number(r.athlete_user) === Number(uid),
+      ...(finishes.has(r.id) ? {raceFinish:finishes.get(r.id)} : {}),
       ...(heats.has(r.id)?{raceHeat:heats.get(r.id)}:{}),
       finance: {state:f.state,paid:f.paid,refunded:f.refunded,balance:f.balance,debt:f.debt} };
   });
@@ -1500,10 +1523,12 @@ route('POST', '/api/team/act', async (req, res, u, body) => {
 route('POST', '/api/refund', async (req, res, u, body) => {
   need(u);
   if(body.confirmed!==true)throw bad('Подтвердите отмену регистрации');
-  const owned = (await db.query(`select id,event_id,status from registrations where id=$2 and ${ownRegistrations} for update`, [u.id,str(body.id,40)])).rows[0];
+  const owned = (await db.query(`select id,pub,event_id,status from registrations where id=$2 and ${ownRegistrations} for update`, [u.id,str(body.id,40)])).rows[0];
   if (!owned) throw bad('Заявка не найдена');
   const event = ((await rawContent()).EVENTS||[]).find(e=>e.id===owned.event_id);
   if (!event || event.status==='ended') throw bad('Старт завершён. Заявку можно убрать из своего списка, результаты сохранятся');
+  if(isRace(event) && (await raceFinishesForOrders([owned])).has(owned.id))
+    throw bad('Результат гонки уже подтверждён. Отменить заявку нельзя');
   if(owned.status==='cancelled')return {order:(await myOrders(u.id)).find(o=>o.id===owned.id)};
   if(!['new','paid','pending','reserve'].includes(owned.status))throw bad('Эта регистрация уже закрыта');
   const r = (await db.query("update registrations set status='cancelled',team_role=null where id=$1 returning *",[owned.id])).rows[0];

@@ -3221,13 +3221,14 @@ function performanceStats(orders, archive=[]){
   const active = orders.filter(o=>ACTIVE_ST.includes(o.status));
   const archived = archive.filter(h=>!active.some(o=>o.event===h.event&&o.div===h.div));
   const places = [...active.map(myPlace),...archived.map(h=>archivedPerformance(h).place)].filter(p=>Number.isFinite(p)&&p>0);
-  return {starts:active.length+archived.length, upcoming:active.filter(o=>{const e=EVENTS.find(x=>x.id===o.event);return e&&e.status!=="ended";}).length,best:places.length?Math.min(...places):null};
+  return {starts:active.length+archived.length, upcoming:active.filter(o=>{if(o.raceFinish)return false;const e=EVENTS.find(x=>x.id===o.event);return e&&e.status!=="ended";}).length,best:places.length?Math.min(...places):null};
 }
 function performanceCard(group){
   const stats=performanceStats(group.orders,group.archive||[]);
   return `<section class="card" style="margin-top:12px" data-performance="${esc(group.id)}"><h2 style="font-size:17px;margin:0">${esc(group.name)}</h2><div class="stats"><div><b>${stats.starts}</b><span>Стартов</span></div><div><b>${stats.upcoming}</b><span>Впереди</span></div><div><b class="${stats.best&&stats.best<=3?`prize-place prize-${stats.best}`:"acc"}">${stats.best?"#"+stats.best:"—"}</b><span>Лучшее место</span></div></div><button class="btn sm ghost" style="margin-top:12px" data-performer="${esc(group.id)}">Посмотреть выступления</button></section>`;
 }
 function myPlace(o){
+  if(o.raceFinish)return o.raceFinish.place;
   const ev = EVENTS.find(e=>e.id===o.event); if (!ev) return null;
   const months = ev.permanent ? (ev.months||[]).map(m=>m.id) : [undefined];
   let best = null;
