@@ -354,6 +354,14 @@ label.f{display:flex;flex-direction:column;gap:6px;font-size:12.5px;color:var(--
 .race-finish-places b,.race-finish-metrics b{display:block;font-size:20px}
 .race-finish-places>div:nth-child(2) b,.race-finish-pace b{color:var(--accent)}
 .race-finish-metrics .race-finish-pace{grid-column:1/-1;background:#302512}
+.race-comment,.race-penalties{text-align:left;padding:10px 12px;border-radius:10px;background:var(--surface-2);overflow-wrap:anywhere}
+.race-comment{border-left:3px solid var(--accent);margin-top:8px}
+.race-penalties li{display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-top:1px solid var(--line)}
+.race-penalties ul{list-style:none;padding:0;margin:6px 0 0}
+.race-notes-dialog{width:min(94vw,480px);max-height:88dvh;overflow:auto;background:var(--surface);color:inherit;border:1px solid var(--line);border-radius:16px;padding:16px;margin:auto}
+.race-notes-dialog::backdrop{background:#000a}
+.race-notes-dialog .row{position:sticky;bottom:-16px;background:var(--surface);padding:12px 0}
+.race-notes-dialog input{font-size:16px}
 .race-splits summary{cursor:pointer;list-style:none;display:flex;justify-content:space-between;align-items:center;gap:8px;text-align:left;white-space:normal}
 .race-splits summary::-webkit-details-marker{display:none}
 .race-splits[open] summary span{transform:rotate(90deg)}
@@ -1897,11 +1905,23 @@ function raceCountText(n){
  return n+" "+(!teen&&last===1?"гонка":!teen&&last>=2&&last<=4?"гонки":"гонок");
 }
 const raceFinishRequests=new Map();
-function raceSplitDashboard(stages,ageGroup,runMeters=1000,running=null){
+function raceInterval(i,stations){
+ const station=n=>stations[n-1]?`${n}. ${stations[n-1]}`:`Станция ${n}`;
+ return (i===1?"Старт":station(i-1))+" → "+station(i);
+}
+function racePenaltiesCard(penalties){
+ if(!penalties?.length)return "";
+ const total=penalties.reduce((sum,p)=>sum+p.time,0);
+ return `<section class="race-penalties small"><div class="row"><b class="sp">Штрафы</b><b class="mono">+${raceFinishTime(total)}</b></div>
+  <ul>${penalties.map(p=>`<li><span>${esc(p.label)}</span><span class="mono">+${raceFinishTime(p.time)}</span></li>`).join("")}</ul></section>`;
+}
+function raceSplitDashboard(stages,ageGroup,runMeters=1000,running=null,runPenalty=0,comments={}){
  const valid=value=>Number.isFinite(value)&&value>0;
  const runs=stages.map(stage=>stage.run).filter(valid);
  const stations=stages.map(stage=>stage.stationTime).filter(valid);
- if(!runs.length&&!stations.length)return "";
+ const names=stages.map(stage=>stage.station);
+ const note=i=>comments[i]?`<div class="race-comment small"><b>${esc(raceInterval(i,names))}</b><div class="muted tiny">Комментарий организатора</div><div>${esc(comments[i])}</div></div>`:"";
+ if(!runs.length&&!stations.length)return Object.keys(comments).map(Number).map(note).join("");
  const sum=values=>values.reduce((total,value)=>total+value,0);
  const maxRun=Math.max(0,...runs),maxStation=Math.max(0,...stations);
  const shortRun=runMeters===500;
@@ -1914,17 +1934,17 @@ function raceSplitDashboard(stages,ageGroup,runMeters=1000,running=null){
  return `<div class="race-finish-metrics small">
    <div><span class="muted">Бег · ${distance(runs.length*runMeters/1000)} из ${8*runMeters/1000} км</span><b>${runs.length?raceFinishTime(sum(runs)):"—"}</b></div>
    <div><span class="muted">Станции · ${stations.length} из 8</span><b>${stations.length?raceFinishTime(sum(stations)):"—"}</b></div>
-   ${runs.length?`<div class="race-finish-pace"><span class="muted">Средний темп бега</span><b>${raceFinishTime(Math.round(sum(runs)*1000/(runs.length*runMeters)))} /км</b></div>`:""}</div>
+   ${runs.length?`<div class="race-finish-pace"><span class="muted">Средний темп бега</span><b>${raceFinishTime(Math.round((sum(runs)+runPenalty)*1000/(runs.length*runMeters)))} /км</b>${runPenalty?`<div class="tiny">В темпе учтено +${raceFinishTime(runPenalty)} за пропуск кругов</div>`:""}</div>`:""}</div>
    ${running?`<div class="small"><b>Место по бегу · ${running.categoryPlace} из ${running.count} в категории</b>
      ${running.agePlace?`<div>${running.agePlace}-е место в группе ${esc(ageLabel)}</div>`:""}
      <div class="muted">Лучшее время в категории · ${raceFinishTime(running.best)}${running.time>running.best?" · Отставание "+raceFinishTime(running.time-running.best):""}</div></div>`:""}
-   <details class="race-splits"><summary class="btn block">${shortRun?"Бег и станции":"Километры и станции"} <span aria-hidden="true">›</span></summary>
+   <details class="race-splits" ${Object.keys(comments).length?"open":""}><summary class="btn block">${shortRun?"Бег и станции":"Километры и станции"} <span aria-hidden="true">›</span></summary>
    <fieldset aria-label="Показать этапы">${filters.map(([id,label])=>`<label><input type="radio" name="race-stage-filter" value="${id}" ${id==="all"?"checked":""}>${label}</label>`).join("")}</fieldset>
    <div role="table" aria-label="Время и места по этапам">
    <div class="race-stage-line muted" role="row"><span role="columnheader">Этап</span><span role="columnheader">Время</span><span role="columnheader" aria-label="В категории">Кат.</span><span role="columnheader" aria-label="По возрасту">${esc(ageLabel)}</span></div>
    ${Array.from({length:8},(_,i)=>{
      const stage=stages[i]||{};
-     return stageLine(shortRun?`Бег ${i+1} · 500 м`:`${i+1} км`,stage.run,maxRun,true,stage.runCategoryPlace,stage.runAgePlace,stage.runBest)+stageLine(`${i+1}. ${stage.station || "Станция"}`,stage.stationTime,maxStation,false,stage.categoryPlace,stage.agePlace);
+     return (comments[i+1]?`<div role="row"><div role="cell" aria-colspan="4">${note(i+1)}</div></div>`:"")+stageLine(shortRun?`Бег ${i+1} · 500 м`:`${i+1} км`,stage.run,maxRun,true,stage.runCategoryPlace,stage.runAgePlace,stage.runBest)+stageLine(`${i+1}. ${stage.station || "Станция"}`,stage.stationTime,maxStation,false,stage.categoryPlace,stage.agePlace);
    }).join("")}</div>
    <p class="muted tiny" style="margin-top:8px">На каждом этапе сравниваем финишировавших с отметкой времени. Место по бегу считаем по сумме всех 8 отрезков без штрафов. Лучшее время показано по категории.</p></details>`;
 }
@@ -1959,7 +1979,8 @@ function raceFinishScreen(){
     ${row.absolutePlace?`<div><b>${row.absolutePlace}-е</b><span class="muted">В категории</span></div>`:""}
     ${row.agePlace?`<div><b>${row.agePlace}-е</b><span class="muted">В зачёте ${esc(ageLabel)}</span></div>`:""}
   </div>`:""}
-  ${raceSplitDashboard(payload.stages||[],row.ageGroup,payload.runMeters,payload.running)}</div>
+  ${racePenaltiesCard(payload.penalties)}
+  ${raceSplitDashboard(payload.stages||[],row.ageGroup,payload.runMeters,payload.running,payload.runPenalty,payload.comments)}</div>
   ${comparison?`<div class="card"><h2>История гонок</h2>${comparison}</div>`:""}</div>`};
 }
 async function loadRaceFinish(reg){
@@ -3808,7 +3829,8 @@ adminResults(){
     const nDone = lines.reduce((a,L)=>a+L.vals.filter(v=>v!==null).length,0), nAll = lines.length*ws.length;
     return `<h2 class="sec" style="display:flex;justify-content:space-between;gap:10px;align-items:baseline"><span>${esc(div.name)}</span><span class="muted tiny" style="text-transform:none;letter-spacing:0">внесено ${nDone} из ${nAll}</span></h2>
     ${ws.length?`<div class="card tbl-wrap resgrid-wrap" style="padding:0"><table class="tbl resgrid"><thead><tr><th class="nm">${div.type==="team"?"Команда":"Атлет"}</th>${ws.map(w=>`<th title="${esc(w.name)}">${race&&w.type==="time"?"Итоговое время":esc(w.name.split(" · ")[0])}${race&&w.type==="time"?"":`<div class="muted tiny" style="font-weight:400;text-transform:none;letter-spacing:0">${{time:"время / повт.",reps:"повторения",load:"кг",place:"место"}[w.type]||""}${w.cap?" · "+Math.floor(w.cap/60)+":"+String(w.cap%60).padStart(2,"0"):""}</div>`}</th>`).join("")}${race?"":'<th class="num">Итог</th>'}${owner?'<th class="pen">Штраф<div class="muted tiny" style="font-weight:400;text-transform:none;letter-spacing:0">видите только вы</div></th>':""}</tr></thead><tbody>
-      ${lines.map(L=>{ const r=rk(L); return `<tr><td class="nm"><b>${esc(L.name)}</b>${L.sub?`<div class="muted tiny">${esc(L.sub)}</div>`:""}${q&&!R.div?`<div class="muted tiny">${esc(div.name)}</div>`:""}</td>
+      ${lines.map(L=>{ const r=rk(L); return `<tr><td class="nm"><b>${esc(L.name)}</b>${L.sub?`<div class="muted tiny">${esc(L.sub)}</div>`:""}${q&&!R.div?`<div class="muted tiny">${esc(div.name)}</div>`:""}
+        ${protocols?`<div><button type="button" class="linkbtn small" style="white-space:normal;min-height:40px" data-race-notes="${esc(L.reg)}" data-name="${esc(L.name)}">Добавить комментарий</button></div>`:""}</td>
         ${ws.map((w,wi)=>{ const v=L.vals[wi]; return `<td data-result-label="${race&&w.type==="time"?"Итоговое время":esc(w.name.split(" · ")[0])}"><input class="inp mono ${v===null?"miss":""}" data-rsreg="${L.reg}" data-rsw="${w.id}" data-rsev="${ev.id}" value="${esc(race&&w.type==="time"&&typeof v==="number"?raceFinishTime(v):resInput(w.type,v))}" placeholder="${v===null?"—":""}" inputmode="${w.type==="time"?"text":"decimal"}" autocomplete="off" aria-label="${esc(L.name)} · ${esc(w.name)}" ${L.unpaid?"readonly":""}>${RecordManualFinish.allows(ev,div.id,w)?manualFinishForm(ev,L,w):""}${!race&&v!==null&&r?`<div class="muted tiny rsmeta">#${r.wr[wi]}${pts?" · "+r.wp[wi]:""}</div>`:""}${judgeInput(ev,L.reg,w.id)}</td>`; }).join("")}
         ${race?"":`<td class="num mono" data-result-label="Итог">${r&&L.vals.some(v=>v!==null)?`<b>${r.place}</b><div class="muted tiny">${pts?r.pts+" б.":"Σ "+r.pts}</div>`:"—"}</td>`}
         ${owner?`<td class="pen" data-result-label="Штраф"><input class="inp" data-pen="${L.reg}" aria-label="Штраф · ${esc(L.name)}" value="${esc((ADM.PENALTIES||{})[L.reg]||"")}" placeholder="Нарушение, решение…" maxlength="500" autocomplete="off"></td>`:""}</tr>`; }).join("")}
@@ -4721,6 +4743,36 @@ function resultsTab(ev){
     </tbody></table></div>
     <div class="row wrap" style="margin-top:12px"><button class="btn sm" data-lbopen="${ev.id}|${div.id}">Открыть лидерборд категории</button>${["owner","admin"].includes(S.viewAs)?`<button class="btn sm ghost" data-act="rsxlsx">Скачать лидерборд в Excel</button>`:""}</div>${judgeFilter(ev)}${judgingPanel(ev)}`;
 }
+async function editRaceNotes(button){
+ const url="/api/admin/race-comments/"+encodeURIComponent(curEv().id)+"/"+encodeURIComponent(button.dataset.raceNotes);
+ const dialog=document.createElement("dialog");
+ dialog.className="race-notes-dialog";
+ dialog.setAttribute("aria-label","Комментарии к этапам");
+ dialog.textContent="Загружаем комментарии…";
+ document.body.append(dialog);
+ dialog.onclose=()=>dialog.remove();
+ dialog.showModal();
+ try{
+  const {comments,stations,revision}=await api("GET",url);
+  if(!dialog.open)return;
+  dialog.innerHTML=`<form class="stack"><b>${esc(button.dataset.name)}</b>
+    <div class="small">Комментарий увидят участники этой заявки в статистике гонки. Чтобы удалить строку, очистите поле и сохраните.</div>
+    ${Array.from({length:8},(_,k)=>`<label class="f">${esc(raceInterval(k+1,stations))}<input class="inp" name="${k+1}" maxlength="240" autocomplete="off" placeholder="Например, лишний круг" value="${esc(comments[k+1]||"")}"></label>`).join("")}
+    <div class="err" role="alert"></div><div class="row wrap"><button type="submit" class="btn sm">Сохранить</button><button type="button" class="btn sm ghost">Закрыть</button></div></form>`;
+  dialog.querySelector("button[type=button]").onclick=()=>dialog.close();
+  dialog.querySelector("form").onsubmit=async e=>{
+   e.preventDefault();
+   const form=e.currentTarget, save=form.querySelector("button[type=submit]");
+   save.disabled=true;
+   try{
+    await api("PUT",url,{comments:Object.fromEntries(new FormData(form)),revision});
+    raceFinishRequests.clear();
+    dialog.close();
+    toast("Комментарии сохранены");
+   }catch(err){save.disabled=false;form.querySelector(".err").textContent=err.message;}
+  };
+ }catch(err){dialog.close();toast(err.message);}
+}
 function manualFinishForm(ev,line,workout){
   const heat=ev.id==="evmvwkp907"?ADM.MANUAL_FINISH_STARTS?.[line.reg]:null;
   if(ev.id==="evmvwkp907"&&!heat)return '<div class="muted small">Ручной финиш появится после публикации захода</div>';
@@ -5268,6 +5320,7 @@ document.addEventListener("click", e=>{
     return;
   }
   if(ds.raceHistoryRetry!==undefined)return loadRaceFinish(S.p.reg);
+  if(ds.raceNotes)return editRaceNotes(t);
   if(ds.raceHistory){raceFinishRequests.delete(ds.raceHistory);return go("raceFinish",{reg:ds.raceHistory});}
   if(ds.raceFinish)return go("raceFinish",{id:ds.raceFinish,division:ds.raceDivision,event:S.lb.ev});
   if(ds.racerefresh){raceLoad(ds.racerefresh,true);return;}

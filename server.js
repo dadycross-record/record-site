@@ -166,6 +166,7 @@ create table if not exists race_protocols (event_id text not null, reg_id text n
   fingerprint text not null, protocol jsonb not null, filename text not null, pdf text not null, created_by text not null,
   created_at timestamptz not null default now(), primary key(event_id,reg_id), unique(event_id,fingerprint));
 alter table registrations add column if not exists note text;
+alter table registrations add column if not exists race_comments jsonb;
 alter table registrations add column if not exists updated_by text;
 create table if not exists crew (id bigserial primary key, event_id text not null, name text not null, phone text, contact text, role text not null, status text not null default 'request',
   rate int, work jsonb not null default '{}', note text, created_at timestamptz not null default now(), updated_by text);
@@ -526,21 +527,26 @@ route('GET', '/api/race/history/:registration', async (req, res, u, body, params
   const categoryRegs = registrations.filter(reg => reg.event_id === event.id && reg.div_id === division.id);
   const ownPubs = new Set(row.publicId);
   const ownRegs = categoryRegs.filter(reg => ownPubs.has(reg.pub)).map(reg => reg.id);
-  let stages = [], running = null;
+  let splits = { stages: [], running: null, penalties: [], runPenalty: 0 };
+  let comments = {};
   if (ownRegs.length) {
-    const { rows } = await db.query(`select p.reg_id, p.protocol->'stages' as stages
+    comments = (await db.query(`select race_comments from registrations
+      where id in (select jsonb_array_elements_text($1::jsonb)) and race_comments is not null
+      order by id limit 1`, [JSON.stringify(ownRegs)])).rows[0]?.race_comments || {};
+    const { rows } = await db.query(`select p.reg_id, p.protocol->'stages' as stages,
+      p.protocol->'penalties' as penalties, p.protocol->'penaltyTotal' as "penaltyTotal"
       from race_protocols p join registrations r on r.id=p.reg_id
       where p.event_id=$1 and r.div_id=$2 and exists (
         select 1 from race_protocols own where own.event_id=p.event_id and own.reg_id in
           (select jsonb_array_elements_text($3::jsonb))
       ) order by p.created_at,p.reg_id`, [event.id, division.id, JSON.stringify(ownRegs)]);
-    ({ stages, running } = raceStageResults(row, division.entries, categoryRegs, rows));
+    splits = raceStageResults(row, division.entries, categoryRegs, rows);
   }
   return {
     event: event.name, category: division.name, level: division.level, row,
     history: index.forRegistration(order.id),
     runMeters: division.kind === "first" ? 500 : 1000,
-    stages, running
+    ...splits, comments
   };
 });
 
@@ -648,6 +654,42 @@ const raceProtocolEvent = async id => {
   if(!isRace(event))throw new HttpError(404,'Гонка не найдена');
   return event;
 };
+
+// Keep notes separate from imported PDF data and private judging notes.
+async function raceComments(req,res,u,body,{id,reg}) {
+  need(u,'owner','admin');
+  const ev = await raceProtocolEvent(id);
+  const target = (await db.query('select div_id,team from registrations where id=$1 and event_id=$2',[reg,id])).rows[0];
+  if (!target) throw bad('Заявка не найдена');
+  const team = ev.divisions.find(d=>d.id===target.div_id)?.type==='team' && target.team;
+  const { rows } = await db.query(`select id,race_comments from registrations
+    where event_id=$1 and div_id=$2 and (id=$3 or (lower(trim(team))=lower(trim($4)) and status in ${ACTIVE}))
+    order by race_comments is null,id`, [id,target.div_id,reg,team || null]);
+  const current = rows[0];
+  if (!current) throw bad('Заявка не найдена');
+  const comments = current.race_comments || {};
+  const revision = sha(current.id + JSON.stringify(comments));
+  if (req.method==='GET') {
+    const saved = (await db.query(`select protocol->'stages' as stages from race_protocols where event_id=$1
+      and reg_id in (select jsonb_array_elements_text($2::jsonb)) order by created_at,reg_id limit 1`,
+      [id, JSON.stringify(rows.map(r=>r.id))])).rows[0];
+    return {comments,revision,stations:(saved?.stages || []).map(s=>s.station)};
+  }
+  if (!body.comments || typeof body.comments!=='object' || Array.isArray(body.comments)) throw bad('Проверьте комментарии');
+  const next = {};
+  for (const [key,value] of Object.entries(body.comments)) {
+    if (!/^[1-8]$/.test(key) || typeof value!=='string' || value.length>240) throw bad('Проверьте номер этапа и длину комментария');
+    const text = value.replace(/\s+/g,' ').trim();
+    if (text) next[key] = text;
+  }
+  if (revision!==body.revision || !(await db.query(`update registrations set race_comments=$2::jsonb
+    where id=$1 and event_id=$3 and race_comments is not distinct from $4::jsonb returning id`,
+    [current.id, Object.keys(next).length ? JSON.stringify(next) : null,id,current.race_comments])).rows.length)
+    throw new HttpError(409,'Комментарии изменились. Откройте их заново');
+  return {comments:next};
+}
+route('GET','/api/admin/race-comments/:id/:reg',raceComments);
+route('PUT','/api/admin/race-comments/:id/:reg',raceComments);
 
 route('GET','/api/admin/race-protocols/:id',async(req,res,u,body,{id})=>{
   need(u,'owner','admin');

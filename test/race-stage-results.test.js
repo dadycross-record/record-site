@@ -19,7 +19,7 @@ test('race station places count timed finishers once per result and share ties',
   assert.deepEqual(stages[0], { station: 'Гребля', stationTime: 190, run: 239, runCategoryPlace: 1, runAgePlace: 1, runBest: 239, categoryPlace: 3, agePlace: 2 });
   assert.equal(stages.length, 8);
   assert.equal(stages[1].categoryPlace, null);
-  assert.deepEqual(raceStageResults(own, entries, registrations, protocols.slice(2)), { stages: [], running: null });
+  assert.deepEqual(raceStageResults(own, entries, registrations, protocols.slice(2)), { stages: [], running: null, penalties: [], runPenalty: 0 });
 });
 
 test('running ranks include ties and partial splits but require eight runs for a total', () => {
@@ -40,4 +40,28 @@ test('running ranks include ties and partial splits but require eight runs for a
   assert.equal(result(4).running, null);
   assert.equal(result(4).stages[7].runCategoryPlace, null);
   assert.equal(result(2).running.agePlace, null);
+});
+
+test('PDF penalties stay separate and only missed laps affect pace', () => {
+  const { racePenalties } = require('../lib/race-stage-results');
+  assert.deepEqual(racePenalties({penalties:[], penaltyTotal:0}), {penalties:[], runPenalty:0});
+  const missed = {label:'Пропуск бегового круга', time:180};
+  const other = {label:'Нарушение на станции', time:60};
+  const result = racePenalties({penalties:[missed, {label:'Пропус к бегового круга',time:180}, other], penaltyTotal:420});
+  assert.deepEqual(result, {penalties:[missed,missed,other], runPenalty:360});
+  assert.deepEqual(racePenalties({penaltyTotal:90}), {
+    penalties:[{label:'Штраф без описания',time:90}], runPenalty:0
+  });
+});
+
+test('both teammates see their one shared penalty without changing raw running rank', () => {
+  const row = {id:'team',complete:true,seconds:4200,publicId:['a','b']};
+  const regs = ['a','b'].map(pub=>({id:pub,pub}));
+  const protocol = {stages:Array.from({length:8},()=>({run:240})),
+    penalties:[{label:'Пропуск бегового круга',time:180}],penaltyTotal:180};
+  const result = raceStageResults(row,[row],regs,regs.map(r=>({...protocol,reg_id:r.id})));
+  assert.equal(result.penalties.length,1);
+  assert.equal(result.runPenalty,180);
+  assert.equal(result.running.time,1920);
+  assert.equal(result.running.categoryPlace,1);
 });
