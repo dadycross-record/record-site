@@ -694,8 +694,12 @@ route('PUT','/api/admin/race-comments/:id/:reg',raceComments);
 route('GET','/api/admin/race-protocols/:id',async(req,res,u,body,{id})=>{
   need(u,'owner','admin');
   const ev=await raceProtocolEvent(id);
-  const regs=await raceHeatRegistrations(ev);
-  const plan=(await db.query('select plan from race_heat_plans where event_id=$1',[id])).rows[0]?.plan;
+  return protocolCandidates(ev,db.query.bind(db));
+});
+async function protocolCandidates(ev,q){
+  const id=ev.id;
+  const regs=await raceHeatRegistrations(ev,q);
+  const plan=(await q('select plan from race_heat_plans where event_id=$1',[id])).rows[0]?.plan;
   const numbers=new Map();
   // Use stored numbers in the admin importer, including unpublished assignments.
   if(plan){
@@ -703,15 +707,30 @@ route('GET','/api/admin/race-protocols/:id',async(req,res,u,body,{id})=>{
     for(const entry of Object.values(board.days).flat()){
       const assigned=plan.assignments?.[entry.key];
       if(assigned?.number){
-        for(const regId of entry.ids)numbers.set(regId,String(assigned.number));
+        for(const regId of entry.ids)numbers.set(regId,{number:String(assigned.number),start:entry.start});
       }
     }
   }
-  const names=new Map(ev.divisions.map(d=>[d.id,d.name]));
-  const candidates=regs.map(r=>({id:r.id,name:displayName(r),number:numbers.get(r.id)||'',category:names.get(r.div_id)||'',team:r.team||'',paid:r.status==='paid',runMeters:/^race26-first-[fm]$/.test(divisionCode(r.div_id))?500:1000}));
-  const saved=(await db.query('select reg_id,protocol,filename,created_at::text as revision from race_protocols where event_id=$1 order by created_at,reg_id',[id])).rows;
+  const divisions=new Map(ev.divisions.map(d=>[d.id,d]));
+  const teams=new Map(),candidates=[];
+  for(const r of regs){
+    const d=divisions.get(r.div_id);
+    const c={id:r.id,name:displayName(r),number:'',...numbers.get(r.id),category:d?.name||'',team:r.team||'',paid:r.status==='paid',runMeters:/^race26-first-[fm]$/.test(divisionCode(r.div_id))?500:1000};
+    if(d?.type!=='team'||!r.team?.trim()){candidates.push(c);continue;}
+    const key=d.id+'|'+r.team.trim().toLocaleLowerCase('ru');
+    if(!teams.has(key)){
+      const team={...c,name:r.team,team:'',members:[],names:[],size:Number(d.size)||2};
+      teams.set(key,team);
+      candidates.push(team);
+    }
+    const team=teams.get(key);
+    team.members.push(c.id);
+    team.names.push(c.name);
+    if(c.paid&&!team.paid){team.id=c.id;team.paid=true;}
+  }
+  const saved=(await q('select reg_id,protocol,filename,created_at::text as revision from race_protocols where event_id=$1 order by created_at,reg_id',[id])).rows;
   return {event:ev.name,candidates,saved};
-});
+}
 route('POST','/api/admin/race-protocols/:id',async(req,res,u,body,{id})=>{
   need(u,'owner','admin');
   const ev=await raceProtocolEvent(id);
@@ -724,11 +743,22 @@ route('POST','/api/admin/race-protocols/:id',async(req,res,u,body,{id})=>{
   const fingerprint=sha(JSON.stringify(protocol));
   const official=body.saveTime===true;
   const output=await db.tx(async q=>{
+    await q('select pg_advisory_xact_lock(hashtext($1))',['race-import:'+id]);
     await q('select pg_advisory_xact_lock(hashtext($1))',['race-pdf:'+id+':'+sha(pdf)]);
     const duplicate=(await q('select 1 from race_protocols where event_id=$1 and reg_id<>$2 and pdf=$3 limit 1',[id,regId,pdf])).rows[0];
     if(duplicate)throw new HttpError(409,'Этот PDF уже привязан к другой заявке');
     const reg=(await q('select div_id,status from registrations where id=$1 and event_id=$2 and status in '+ACTIVE+' for update',[regId,id])).rows[0];
     if(!reg)throw new HttpError(404,'Действующая заявка на этот старт не найдена');
+    const {candidates,saved:linked}=await protocolCandidates(ev,q);
+    const team=candidates.find(c=>c.members?.includes(regId));
+    if(team&&linked.some(row=>team.members.includes(row.reg_id)&&row.reg_id!==regId))
+      throw new HttpError(409,'У команды уже есть протокол');
+    if(body.batch===true){
+      const {teamMatch}=await import('./public/protocols/match.mjs');
+      const match=teamMatch(protocol,candidates,linked);
+      if(match.reason||match.candidate?.id!==regId||official)
+        throw new HttpError(409,match.reason||'Проверьте команду вручную');
+    }
     let workout, value;
     if(official){
       if(reg.status!=='paid')throw bad('Итоговое время можно внести после оплаты');

@@ -1,9 +1,9 @@
 import * as pdf from './pdf.min.mjs';
-import {suggestMatches} from './match.mjs';
+import {suggestMatches,planBatch} from './match.mjs';
 pdf.GlobalWorkerOptions.workerSrc=new URL('./pdf.worker.min.mjs',import.meta.url).href;
 const styles=new URL('./style.css',import.meta.url).href;
 const template=`<main><p class="muted" id="event-title">Загрузка заявок…</p>
-<div class="layout"><aside class="panel side"><h2>Загрузка PDF</h2><div class="drop" id="drop"><button id="choose" class="primary" disabled>Выбрать PDF</button><input id="files" class="sr" type="file" accept=".pdf,application/pdf" multiple aria-label="Выбрать PDF" disabled><p class="muted"><small>Один или несколько протоколов</small></p></div><p class="queue muted" id="queue-status" role="status"></p><div id="queue"></div><div class="saved-list" id="saved"></div></aside>
+<div class="layout"><aside class="panel side"><h2>Загрузка PDF</h2><div class="drop" id="drop"><button id="choose" class="primary" disabled>Выбрать PDF</button><input id="files" class="sr" type="file" accept=".pdf,application/pdf" multiple aria-label="Выбрать PDF" disabled><p class="muted"><small>Несколько PDF или один PDF с протоколом на каждой странице</small></p></div><p class="queue muted" id="queue-status" role="status"></p><div id="batch" hidden><button type="button" class="primary" id="bind-all"></button><p><small>Только совпавшие команды. Официальное время не изменится.</small></p><p id="batch-status" role="status"></p></div><div id="queue"></div><div class="saved-list" id="saved"></div></aside>
 <section class="panel detail" id="detail" aria-label="Проверка протокола"><p class="muted">Загрузка заявок…</p></section></div></main>
 <dialog id="pdf-dialog"><div class="head"><h2 id="pdf-name">Протокол PDF</h2><form method="dialog"><button>Закрыть</button></form></div><p id="pdf-status" class="muted" role="status"></p><div id="pdf-pages"></div></dialog>`;
 
@@ -44,7 +44,7 @@ async function preview(file){
  finally{if(doc)await doc.destroy();}
 }
 function parseLines(lines){
- if(lines.filter(line=>/^№\s*[\p{L}\d-]*\d/iu.test(line)).length>1)throw Error('В одном PDF должно быть не больше одного протокола. Разделите файл на отдельные протоколы.');
+ if(lines.filter(line=>/^№\s*[\p{L}\d-]*\d/iu.test(line)).length>1)throw Error('На странице должно быть не больше одного протокола. Разделите файл на отдельные протоколы.');
  const id=lines.findIndex(line=>/^№\s*[\p{L}\d-]*\d/iu.test(line));
  const ident=lines[id]?.match(/^№\s*([\p{L}\d-]+)(?:\s*·\s*(.*))?$/iu);
  const start=lines.findIndex(line=>/^Старт\s+\d/u.test(line));
@@ -69,7 +69,7 @@ function parseLines(lines){
 async function extract(file){
  const doc=await pdf.getDocument({data:new Uint8Array(await file.arrayBuffer()),isEvalSupported:false}).promise;
  try{
-  const lines=[];
+  const pages=[];
   for(let n=1;n<=doc.numPages;n++){
    const text=await (await doc.getPage(n)).getTextContent();
    const rows=[];
@@ -80,9 +80,26 @@ async function extract(file){
     if(!row){row={y,parts:[]};rows.push(row);}
     row.parts.push({x,text:node.str.trim()});
    }
-   lines.push(...rows.sort((a,b)=>b.y-a.y).map(r=>r.parts.sort((a,b)=>a.x-b.x).map(p=>p.text).join(' ').replace(/\s+/g,' ')));
+   pages.push(rows.sort((a,b)=>b.y-a.y).map(r=>r.parts.sort((a,b)=>a.x-b.x).map(p=>p.text).join(' ').replace(/\s+/g,' ')));
   }
-  return parseLines(lines);
+  if(pages.length===1)return [{file,lines:pages[0]}];
+  // Keep a single sheet with continuation pages intact.
+  if(pages.filter(lines=>lines.some(l=>/^(№|Старт\s+\d)/u.test(l))).length===1 &&
+     pages.slice(1).every(lines=>lines.some(l=>/^(Бег |Штраф |ОБЩЕЕ ВРЕМЯ |Журнал)/u.test(l))))
+    return [{file,lines:pages.flat()}];
+  const {PDFDocument}=await import('./pdf-lib-1.17.1.mjs');
+  const source=await PDFDocument.load(await file.arrayBuffer());
+  const parts=[];
+  for(const [i,lines] of pages.entries()){
+   const name=file.name.replace(/\.pdf$/i,'')+'-'+(i+1)+'.pdf';
+   try{
+    const part=await PDFDocument.create();
+    const [page]=await part.copyPages(source,[i]);
+    part.addPage(page);
+    parts.push({file:new File([await part.save()],name,{type:'application/pdf'}),lines});
+   }catch(e){failed.push(name+' — '+e.message);}
+  }
+  return parts;
  }finally{await doc.destroy();}
 }
 const apiUrl='/api/admin/race-protocols/'+encodeURIComponent(eventId);
@@ -96,14 +113,35 @@ async function request(method,body,url=apiUrl){
  if(!response.ok)throw Error(data.error||'Не удалось выполнить запрос');
  return data;
 }
-const participantLabel=c=>[c.number&&('№'+c.number),c.name,c.category,c.team].filter(Boolean).join(' · ');
-const labelOf=m=>m.sameNumber&&m.nameMatches?'Номер и ФИО совпали':m.sameNumber&&m.possibleTypo?'Номер совпал · возможна опечатка':m.sameNumber?'Номер совпал · проверьте ФИО':m.nameMatches?'ФИО совпали · номер отличается или ещё не выдан':'Возможна опечатка в ФИО';
+const participantLabel=c=>[c.number&&('№'+c.number),c.name,c.category,c.names?.join(', ')||c.team].filter(Boolean).join(' · ');
+const labelOf=m=>m.candidate.members?(m.sameNumber&&m.nameMatches?"Название и номер совпали":m.sameNumber?"Проверьте название команды":"Проверьте номер команды"):m.sameNumber&&m.nameMatches?'Номер и ФИО совпали':m.sameNumber&&m.possibleTypo?'Номер совпал · возможна опечатка':m.sameNumber?'Номер совпал · проверьте ФИО':m.nameMatches?'ФИО совпали · номер отличается или ещё не выдан':'Возможна опечатка в ФИО';
 
+let progress='';
+function batchPlan(){
+ const plans=planBatch(records,candidates,saved);
+ for(const [i,r] of records.entries()){
+  const m=plans[i];
+  r.ready=!m.reason;
+  const personal=candidates.some(c=>!c.members&&c.id===r.regId);
+  r.reason=personal&&!r.error?'Индивидуально · проверить':m.reason;
+  if(r.ready)r.regId=m.candidate.id;
+  else if(!r.manual&&!r.confirmed&&!r.edits&&!r.error&&candidates.some(c=>c.members&&c.id===r.regId))r.regId='';
+ }
+ return records.filter(r=>r.ready);
+}
 function renderQueue(){
+ const ready=batchPlan();
+ $('choose').disabled=!event||busy||saving;
+ $('batch').hidden=!records.length||!candidates.some(c=>c.members);
+ $('bind-all').disabled=busy||saving||!ready.length;
+ $('bind-all').textContent='Привязать все ('+ready.length+')';
+ const review=records.filter(r=>!r.confirmed&&!r.ready).length+failed.length;
+ $('batch-status').textContent=progress||('Привязано: '+records.filter(r=>r.confirmed).length+' · Проверить: '+review);
+ $('detail').inert=saving||busy;
  $('queue-status').textContent=busy?'Читаю PDF…':count?('Файлов: '+count+' · Протоколов: '+records.length):'Очередь пуста';
- $('queue').innerHTML=records.map((r,i)=>'<button type="button" class="file" data-i="'+i+'" aria-current="'+(r===selected)+'"><b>№'+esc(r.protocol.number)+' · '+esc(r.protocol.name)+'</b><small>'+esc(r.confirmed?'Привязан':r.files.length>1?r.files.length+' файла · один протокол':'Ожидает проверки')+'</small></button>').join('')+failed.map(f=>'<p class="error"><small>'+esc(f)+'</small></p>').join('');
+ $('queue').innerHTML=records.map((r,i)=>'<button type="button" class="file" data-i="'+i+'" aria-current="'+(r===selected)+'"><b>№'+esc(r.protocol.number)+' · '+esc(r.protocol.name)+'</b><small>'+esc(r.confirmed?'Привязан':r.ready?'Готов к привязке':r.reason)+'</small></button>').join('')+failed.map(f=>'<p class="error"><small>'+esc(f)+'</small></p>').join('');
  $('saved').innerHTML='<label for="saved-protocol"><b>Привязанные протоколы</b></label><select id="saved-protocol" '+(!saved.length||saving?'disabled':'')+'><option value="">'+(saved.length?'Выберите протокол':'Пока нет')+'</option>'+saved.map((row,i)=>{
-  const candidate=candidates.find(c=>c.id===row.reg_id);
+  const candidate=candidates.find(c=>c.id===row.reg_id||c.members?.includes(row.reg_id));
   const active=selected?.confirmed&&selected.regId===row.reg_id;
   return '<option value="'+i+'"'+(active?' selected':'')+'>'+esc((i+1)+'. №'+row.protocol.number+' · '+(candidate?.name||row.protocol.name))+'</option>';
  }).join('')+'</select>';
@@ -171,15 +209,15 @@ function render(){
  const stages=r.confirmed?p.stages:editedStages(r);
  const {completed,calc}=stageSummary(p,stages);
  const duplicate=records.some(other=>other!==r&&other.protocol.number===p.number);
- const agreed=matches.length&&matches[0].rank===0&&matches.filter(m=>m.rank===0).length===1;
- const candidate=candidates.find(c=>c.id===r.regId);
+ const agreed=matches.length&&!matches[0].candidate.members&&matches[0].rank===0&&matches.filter(m=>m.rank===0).length===1;
+ const candidate=candidates.find(c=>c.id===r.regId||c.members?.includes(r.regId));
  const canSaveTime=candidate?.paid&&p.total>0&&p.total<86400;
- const status=r.confirmed?(r.timeSaved?'Протокол и время сохранены':'Привязан'):agreed?'Номер и ФИО совпали':matches.length?'Проверьте варианты':'Совпадений не найдено';
+ const status=r.confirmed?(r.timeSaved?'Протокол и время сохранены':'Привязан'):r.ready?'Команда совпала':matches.some(m=>m.candidate.members)?'Проверить вручную':agreed?'Номер и ФИО совпали':matches.length?'Проверьте варианты':'Совпадений не найдено';
  $('detail').innerHTML='<div class="head"><div><h2>№'+esc(p.number)+' · '+esc(p.name)+'</h2><small>'+esc([p.category,p.journal&&('Журнал '+p.journal)].filter(Boolean).join(' · '))+'</small></div><span class="tag '+(r.confirmed?'ok':'')+'">'+status+'</span></div>'+
  '<div class="match"><h3>Привязка к заявке</h3><span class="muted">В PDF:</span> №'+esc(p.number)+' · '+esc(p.name)+
  (r.confirmed?'<p><span class="muted">На сайте:</span> '+esc(candidate?participantLabel(candidate):'Сохранённая заявка')+'</p>':
- '<p class="muted">'+(matches.length?'Проверьте ФИО и категорию. Если номер назначен, сверьте и его.':'Совпадений не найдено. Проверьте номер и ФИО или найдите заявку вручную.')+'</p>'+
- '<label for="candidate-query" class="sr">Найти заявку</label><input id="candidate-query" type="search" placeholder="Имя, фамилия или номер заявки"><div id="candidate-list"></div>')+'</div>'+
+ '<p class="muted">'+(matches.length?'Проверьте команду или ФИО и категорию. Если номер назначен, сверьте и его.':'Совпадений не найдено. Проверьте номер и ФИО или найдите заявку вручную.')+'</p>'+
+ '<label for="candidate-query" class="sr">Найти заявку</label><input id="candidate-query" type="search" placeholder="Команда, ФИО или номер"><div id="candidate-list"></div>')+'</div>'+
  '<div class="stats"><div><small>Старт</small><b>'+esc(p.start)+'</b></div><div><small>Итог из PDF</small><b>'+duration(p.total)+'</b></div><div><small>Сумма со штрафом</small><b id="stage-sum">'+duration(calc)+'</b></div><div><small>Заполнено этапов</small><b id="stage-completed">'+completed+' из 8</b></div></div>'+
  '<div class="notice" id="stage-notice" hidden></div>'+
  (r.confirmed?'<table class="table"><thead><tr><th>Этап</th><th>Бег</th><th>Станция</th><th>Время</th></tr></thead><tbody>'+Array.from({length:8},(_,i)=>{
@@ -208,12 +246,12 @@ function render(){
    const edits=r.edits??={};
    (edits[stage]??={})[field]=e.target.value;
    e.target.removeAttribute('aria-invalid');
-   updateSummary(editedStages(r));
+   updateSummary(editedStages(r));renderQueue();
   };
   showCandidates(r,matches);
   $('candidate-query').oninput=()=>showCandidates(r,matches);
   $('candidate-list').onchange=e=>{
-   r.regId=e.target.value;
+   r.manual=true;r.regId=e.target.value;renderQueue();
    r.saveTime=false;
    $('run-distance').textContent=runDistance(candidates.find(c=>c.id===r.regId));
    const checkbox=$('save-official-time');
@@ -221,7 +259,7 @@ function render(){
    checkbox.disabled=saving||!candidates.find(c=>c.id===r.regId)?.paid||!(p.total>0&&p.total<86400);
    $('confirm').disabled=saving||!r.regId;
   };
-  $('save-official-time').onchange=e=>{r.saveTime=e.target.checked;};
+  $('save-official-time').onchange=e=>{r.manual=true;r.saveTime=e.target.checked;renderQueue();};
   $('confirm').onclick=()=>confirmRecord(r);
  }
  if(r.confirmed)$('delete-protocol').onclick=()=>deleteRecord(r);
@@ -249,17 +287,35 @@ async function confirmRecord(r){
  }
  const protocol=r.edits?{...r.protocol,stages}:r.protocol;
  saving=true;r.error='';render();
- try{
-  const file=r.files[0];
-  const result=await request('POST',{regId:r.regId,protocol,filename:file.name,pdf:await readPdf(file),saveTime:!!r.saveTime});
-  if(!saved.some(row=>row.reg_id===r.regId))saved.push(result.saved);
-  r.protocol=result.saved.protocol;
-  r.confirmed=true;
-  r.timeSaved=!!result.score;
-  if(result.score)onScore?.(result.score);
- }catch(e){r.error=e.message;}
+ try{await saveRecord(r,protocol,false);}
+ catch(e){r.error=e.message;}
  finally{saving=false;render();}
 }
+async function saveRecord(r,protocol,batch){
+ const file=r.files[0];
+ const result=await request('POST',{regId:r.regId,protocol,filename:file.name,pdf:await readPdf(file),saveTime:!batch&&!!r.saveTime,batch});
+ if(!saved.some(row=>row.reg_id===r.regId))saved.push(result.saved);
+ r.protocol=result.saved.protocol;
+ r.confirmed=true;
+ r.timeSaved=!!result.score;
+ if(result.score)onScore?.(result.score);
+}
+$('bind-all').onclick=async()=>{
+ if(saving||busy)return;
+ const ready=batchPlan();
+ if(!ready.length)return;
+ saving=true;
+ try{
+  render();
+  for(const [i,r] of ready.entries()){
+   progress='Привязываю '+(i+1)+' из '+ready.length+'…';
+   $('batch-status').textContent=progress;
+   try{await saveRecord(r,r.protocol,true);}
+   catch(e){r.error=e.message;}
+  }
+  selected=records.find(r=>!r.confirmed)||ready[0];
+ }finally{progress='';saving=false;render();}
+};
 async function deleteRecord(r){
  const row=saved.find(item=>item.reg_id===r.regId);
  if(saving||!row||!window.confirm('Удалить протокол №'+row.protocol.number+' и его PDF? Итоговое время сохранится.'))return;
@@ -276,19 +332,24 @@ async function deleteRecord(r){
 async function importFiles(files){
  if(!event||busy||saving)return;
  busy=true;render();
- for(const file of files){
+ for(const source of files){
   count++;
   try{
-   if(file.size>512*1024)throw Error('Файл больше 512 КБ.');
-   const protocol=await extract(file);
-   if(protocol.stages.length>8)throw Error('В протоколе больше восьми этапов.');
-   const key=JSON.stringify(protocol);
-   const existing=records.find(item=>item.key===key);
-   if(existing){existing.files.push(file);selected=existing;continue;}
-   const exact=suggestMatches(protocol,candidates).filter(m=>m.rank===0);
-   selected={protocol,key,files:[file],confirmed:false,regId:exact.length===1?exact[0].candidate.id:''};
-   records.push(selected);
-  }catch(e){failed.push(file.name+' — '+e.message);}
+   if(source.size>32*1024*1024)throw Error('Файл больше 32 МБ.');
+   for(const {file,lines} of await extract(source)){
+    try{
+     if(file.size>512*1024)throw Error('Файл больше 512 КБ.');
+     const protocol=parseLines(lines);
+     if(protocol.stages.length>8)throw Error('В протоколе больше восьми этапов.');
+     const key=JSON.stringify(protocol);
+     const existing=records.find(item=>item.key===key);
+     if(existing){existing.files.push(file);selected=existing;continue;}
+     const exact=suggestMatches(protocol,candidates).filter(m=>m.rank===0&&!m.candidate.members);
+     selected={protocol,key,files:[file],confirmed:false,regId:exact.length===1?exact[0].candidate.id:''};
+     records.push(selected);
+    }catch(e){failed.push(file.name+' — '+e.message);}
+   }
+  }catch(e){failed.push(source.name+' — '+e.message);}
  }
  busy=false;render();
 }

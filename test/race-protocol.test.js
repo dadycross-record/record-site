@@ -26,3 +26,25 @@ test('protocol matching distinguishes exact, number conflicts, surname typos and
   assert.equal(matches[2].possibleTypo,true);
   assert.deepEqual(suggestMatches({number:'999',name:'Светлана Смирнова'},candidates),[]);
 });
+
+test('team batch requires one complete team, matching heat bib, category and reconciled times',async()=>{
+  const {planBatch,suggestMatches}=await import('../public/protocols/match.mjs');
+  const team={id:'a',members:['a','b'],size:2,name:'Ёлки',category:'Пары мужчины',number:'R1213-045',start:'12:30'};
+  const protocol={name:' елки ',category:'Двойки мужчины open',number:'1230045',total:500,
+    stages:Array.from({length:8},()=>({station:'Лыжник',run:30,stationTime:10})),penalties:[{time:180}]};
+  const check=(patch={},teams=[team],saved=[])=>planBatch([{protocol:{...protocol,...patch}}],teams,saved)[0];
+  assert.equal(check().candidate,team);
+  assert.equal(check().reason,undefined);
+  assert.equal(suggestMatches(protocol,[team])[0].rank,0);
+  for(const number of ['045','R1213-045'])assert.equal(check({number}).reason,undefined);
+  for(const patch of [{name:'Елка'},{number:'1240045'},{number:'R1212-045'},{category:''},
+    {category:'Пары мужчины pro'},{total:320},{stages:protocol.stages.slice(1)}])assert.ok(check(patch).reason);
+  assert.ok(check({},[team,team]).reason);
+  assert.ok(check({},[{...team,members:['a']}]).reason);
+  assert.ok(check({},[team],[{reg_id:'b',protocol}]).reason);
+  assert.ok(check({},[{...team,members:undefined}]).reason);
+  for(const flags of [{manual:true},{edits:{}},{confirmed:true},{error:'Ошибка'}])
+    assert.ok(planBatch([{protocol,...flags}],[team],[])[0].reason);
+  const conflict=planBatch([{protocol},{protocol:{...protocol,number:'045'}}],[team],[]);
+  assert.ok(conflict.every(m=>m.reason));
+});
