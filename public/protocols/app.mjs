@@ -1,9 +1,9 @@
 import * as pdf from './pdf.min.mjs';
-import {suggestMatches,planBatch} from './match.mjs';
+import {suggestMatches,planBatch,fileNumber} from './match.mjs';
 pdf.GlobalWorkerOptions.workerSrc=new URL('./pdf.worker.min.mjs',import.meta.url).href;
 const styles=new URL('./style.css',import.meta.url).href;
 const template=`<main><p class="muted" id="event-title">Загрузка заявок…</p>
-<div class="layout"><aside class="panel side"><h2>Загрузка PDF</h2><div class="drop" id="drop"><button id="choose" class="primary" disabled>Выбрать PDF</button><input id="files" class="sr" type="file" accept=".pdf,application/pdf" multiple aria-label="Выбрать PDF" disabled><p class="muted"><small>Несколько PDF или один PDF с протоколом на каждой странице</small></p></div><p class="queue muted" id="queue-status" role="status"></p><div id="batch" hidden><button type="button" class="primary" id="bind-all"></button><p><small>Только совпавшие команды. Официальное время не изменится.</small></p><p id="batch-status" role="status"></p></div><div id="queue"></div><div class="saved-list" id="saved"></div></aside>
+<div class="layout"><aside class="panel side"><h2>Загрузка PDF</h2><div class="drop" id="drop"><button id="choose" class="primary" disabled>Выбрать PDF</button><input id="files" class="sr" type="file" accept=".pdf,application/pdf" multiple aria-label="Выбрать PDF" disabled><p class="muted"><small>Несколько PDF или один PDF с протоколом на каждой странице</small></p></div><p class="queue muted" id="queue-status" role="status"></p><div id="batch" hidden><button type="button" class="primary" id="bind-all"></button><p><small>Сверяем номер и время захода. Название команды не учитываем. Официальное время не изменится.</small></p><p id="batch-status" role="status"></p></div><div id="queue"></div><div class="saved-list" id="saved"></div></aside>
 <section class="panel detail" id="detail" aria-label="Проверка протокола"><p class="muted">Загрузка заявок…</p></section></div></main>
 <dialog id="pdf-dialog"><div class="head"><h2 id="pdf-name">Протокол PDF</h2><form method="dialog"><button>Закрыть</button></form></div><p id="pdf-status" class="muted" role="status"></p><div id="pdf-pages"></div></dialog>`;
 
@@ -48,8 +48,8 @@ function parseLines(lines){
  const id=lines.findIndex(line=>/^№\s*[\p{L}\d-]*\d/iu.test(line));
  const ident=lines[id]?.match(/^№\s*([\p{L}\d-]+)(?:\s*·\s*(.*))?$/iu);
  const start=lines.findIndex(line=>/^Старт\s+\d/u.test(line));
- if(!ident||start<=id+1)throw Error('Не удалось прочитать стартовый номер, имя или время старта.');
- const name=lines.slice(id+1,start).join(' ');
+ if(!ident||start<=id)throw Error('Не удалось прочитать стартовый номер или время старта.');
+ const name=lines.slice(id+1,start).join(' ')||'№'+ident[1];
  const stages=[],penalties=[];
  let total=null,penaltyTotal=null,journal='',section='stages';
  for(const line of lines.slice(start+1)){
@@ -91,7 +91,8 @@ async function extract(file){
   const source=await PDFDocument.load(await file.arrayBuffer());
   const parts=[];
   for(const [i,lines] of pages.entries()){
-   const name=file.name.replace(/\.pdf$/i,'')+'-'+(i+1)+'.pdf';
+   // The original filename belongs to the whole bundle, not any one team.
+   const name='protocol-page-'+(i+1)+'.pdf';
    try{
     const part=await PDFDocument.create();
     const [page]=await part.copyPages(source,[i]);
@@ -114,7 +115,7 @@ async function request(method,body,url=apiUrl){
  return data;
 }
 const participantLabel=c=>[c.number&&('№'+c.number),c.name,c.category,c.names?.join(', ')||c.team].filter(Boolean).join(' · ');
-const labelOf=m=>m.candidate.members?(m.sameNumber&&m.nameMatches?"Название и номер совпали":m.sameNumber?"Проверьте название команды":"Проверьте номер команды"):m.sameNumber&&m.nameMatches?'Номер и ФИО совпали':m.sameNumber&&m.possibleTypo?'Номер совпал · возможна опечатка':m.sameNumber?'Номер совпал · проверьте ФИО':m.nameMatches?'ФИО совпали · номер отличается или ещё не выдан':'Возможна опечатка в ФИО';
+const labelOf=m=>m.candidate.members?(m.sameWave?"Номер и время захода совпали":"Проверьте номер и время захода"):m.sameNumber&&m.nameMatches?'Номер и ФИО совпали':m.sameNumber&&m.possibleTypo?'Номер совпал · возможна опечатка':m.sameNumber?'Номер совпал · проверьте ФИО':m.nameMatches?'ФИО совпали · номер отличается или ещё не выдан':'Возможна опечатка в ФИО';
 
 let progress='';
 function batchPlan(){
@@ -122,6 +123,8 @@ function batchPlan(){
  for(const [i,r] of records.entries()){
   const m=plans[i];
   r.ready=!m.reason;
+  if(!r.confirmed)r.roundingGap=m.roundingGap;
+  r.team=r.confirmed?candidates.find(c=>c.members?.includes(r.regId))?.name:m.candidate?.name;
   const personal=candidates.some(c=>!c.members&&c.id===r.regId);
   r.reason=personal&&!r.error?'Индивидуально · проверить':m.reason;
   if(r.ready)r.regId=m.candidate.id;
@@ -129,17 +132,23 @@ function batchPlan(){
  }
  return records.filter(r=>r.ready);
 }
+function queueLabel(r){
+ const label=r.confirmed?'Привязан':r.ready?'Готов к привязке':r.reason;
+ return r.roundingGap?label+' · Итог PDF выше суммы на '+r.roundingGap+' сек.':label;
+}
 function renderQueue(){
  const ready=batchPlan();
  $('choose').disabled=!event||busy||saving;
  $('batch').hidden=!records.length||!candidates.some(c=>c.members);
  $('bind-all').disabled=busy||saving||!ready.length;
- $('bind-all').textContent='Привязать все ('+ready.length+')';
+ $('bind-all').textContent=ready.length?'Привязать все ('+ready.length+')':'Привязать все';
+ $('bind-all').hidden=!ready.length&&!saving;
  const review=records.filter(r=>!r.confirmed&&!r.ready).length+failed.length;
- $('batch-status').textContent=progress||('Привязано: '+records.filter(r=>r.confirmed).length+' · Проверить: '+review);
+ const hint=!ready.length&&review?' Причины указаны под названиями.':'';
+ $('batch-status').textContent=progress||('Привязано: '+records.filter(r=>r.confirmed).length+' · Проверить: '+review+hint);
  $('detail').inert=saving||busy;
  $('queue-status').textContent=busy?'Читаю PDF…':count?('Файлов: '+count+' · Протоколов: '+records.length):'Очередь пуста';
- $('queue').innerHTML=records.map((r,i)=>'<button type="button" class="file" data-i="'+i+'" aria-current="'+(r===selected)+'"><b>№'+esc(r.protocol.number)+' · '+esc(r.protocol.name)+'</b><small>'+esc(r.confirmed?'Привязан':r.ready?'Готов к привязке':r.reason)+'</small></button>').join('')+failed.map(f=>'<p class="error"><small>'+esc(f)+'</small></p>').join('');
+ $('queue').innerHTML=records.map((r,i)=>'<button type="button" class="file" data-i="'+i+'" aria-current="'+(r===selected)+'"><b>№'+esc(fileNumber(r.files[0]?.name)||r.protocol.number)+' · '+esc(r.team||r.protocol.name)+'</b><small>'+esc(queueLabel(r))+'</small></button>').join('')+failed.map(f=>'<p class="error"><small>'+esc(f)+'</small></p>').join('');
  $('saved').innerHTML='<label for="saved-protocol"><b>Привязанные протоколы</b></label><select id="saved-protocol" '+(!saved.length||saving?'disabled':'')+'><option value="">'+(saved.length?'Выберите протокол':'Пока нет')+'</option>'+saved.map((row,i)=>{
   const candidate=candidates.find(c=>c.id===row.reg_id||c.members?.includes(row.reg_id));
   const active=selected?.confirmed&&selected.regId===row.reg_id;
@@ -205,18 +214,18 @@ function render(){
   $('detail').innerHTML='<p class="muted">'+esc(error||(event?'Выберите PDF для проверки.':'Загрузка заявок…'))+'</p>';
   return;
  }
- const r=selected,p=r.protocol, matches=suggestMatches(p,candidates);
+ const r=selected,p=r.protocol, matches=suggestMatches(p,candidates,r.files[0]?.name);
  const stages=r.confirmed?p.stages:editedStages(r);
  const {completed,calc}=stageSummary(p,stages);
  const duplicate=records.some(other=>other!==r&&other.protocol.number===p.number);
  const agreed=matches.length&&!matches[0].candidate.members&&matches[0].rank===0&&matches.filter(m=>m.rank===0).length===1;
  const candidate=candidates.find(c=>c.id===r.regId||c.members?.includes(r.regId));
  const canSaveTime=candidate?.paid&&p.total>0&&p.total<86400;
- const status=r.confirmed?(r.timeSaved?'Протокол и время сохранены':'Привязан'):r.ready?'Команда совпала':matches.some(m=>m.candidate.members)?'Проверить вручную':agreed?'Номер и ФИО совпали':matches.length?'Проверьте варианты':'Совпадений не найдено';
- $('detail').innerHTML='<div class="head"><div><h2>№'+esc(p.number)+' · '+esc(p.name)+'</h2><small>'+esc([p.category,p.journal&&('Журнал '+p.journal)].filter(Boolean).join(' · '))+'</small></div><span class="tag '+(r.confirmed?'ok':'')+'">'+status+'</span></div>'+
+ const status=r.confirmed?(r.timeSaved?'Протокол и время сохранены':'Привязан'):r.ready?'Номер и заход совпали':matches.some(m=>m.candidate.members)?'Проверить вручную':agreed?'Номер и ФИО совпали':matches.length?'Проверьте варианты':'Совпадений не найдено';
+ $('detail').innerHTML='<div class="head"><div><h2>№'+esc(fileNumber(r.files[0]?.name)||p.number)+' · '+esc(r.team||p.name)+'</h2><small>'+esc([p.category,p.journal&&('Журнал '+p.journal)].filter(Boolean).join(' · '))+'</small></div><span class="tag '+(r.confirmed?'ok':'')+'">'+status+'</span></div>'+
  '<div class="match"><h3>Привязка к заявке</h3><span class="muted">В PDF:</span> №'+esc(p.number)+' · '+esc(p.name)+
  (r.confirmed?'<p><span class="muted">На сайте:</span> '+esc(candidate?participantLabel(candidate):'Сохранённая заявка')+'</p>':
- '<p class="muted">'+(matches.length?'Проверьте команду или ФИО и категорию. Если номер назначен, сверьте и его.':'Совпадений не найдено. Проверьте номер и ФИО или найдите заявку вручную.')+'</p>'+
+ '<p class="muted">'+(r.ready?'Команда найдена по номеру и времени захода.':matches.length?'Проверьте номер и время старта или найдите заявку вручную.':'Совпадений не найдено. Проверьте номер и ФИО или найдите заявку вручную.')+'</p>'+
  '<label for="candidate-query" class="sr">Найти заявку</label><input id="candidate-query" type="search" placeholder="Команда, ФИО или номер"><div id="candidate-list"></div>')+'</div>'+
  '<div class="stats"><div><small>Старт</small><b>'+esc(p.start)+'</b></div><div><small>Итог из PDF</small><b>'+duration(p.total)+'</b></div><div><small>Сумма со штрафом</small><b id="stage-sum">'+duration(calc)+'</b></div><div><small>Заполнено этапов</small><b id="stage-completed">'+completed+' из 8</b></div></div>'+
  '<div class="notice" id="stage-notice" hidden></div>'+
@@ -234,7 +243,7 @@ function render(){
   $('stage-sum').textContent=duration(calc);
   $('stage-completed').textContent=completed+' из 8';
   const notice=$('stage-notice');
-  notice.textContent=(mismatch?'Разница с итогом PDF: '+Math.abs(p.total-calc)+' сек. ':'')+
+  notice.textContent=(r.roundingGap&&!r.edits?'Итог PDF выше суммы этапов со штрафами на '+r.roundingGap+' сек. Это допустимо при округлении. Время из PDF сохранится без изменений. ':mismatch?'Разница с итогом PDF: '+Math.abs(p.total-calc)+' сек. ':'')+
     (completed!==8?'Протокол неполный. ':'')+(duplicate?'В очереди есть другой протокол на этот номер.':'');
   notice.hidden=!notice.textContent;
  };
@@ -341,11 +350,13 @@ async function importFiles(files){
      if(file.size>512*1024)throw Error('Файл больше 512 КБ.');
      const protocol=parseLines(lines);
      if(protocol.stages.length>8)throw Error('В протоколе больше восьми этапов.');
-     const key=JSON.stringify(protocol);
+     const matches=suggestMatches(protocol,candidates,file.name);
+     const teamSheet=matches.some(m=>m.candidate.members&&m.sameWave);
+     const key=JSON.stringify([fileNumber(file.name)||protocol.number,teamSheet?{...protocol,name:''}:protocol]);
      const existing=records.find(item=>item.key===key);
      if(existing){existing.files.push(file);selected=existing;continue;}
-     const exact=suggestMatches(protocol,candidates).filter(m=>m.rank===0&&!m.candidate.members);
-     selected={protocol,key,files:[file],confirmed:false,regId:exact.length===1?exact[0].candidate.id:''};
+     const exact=matches.filter(m=>m.rank===0);
+     selected={protocol,key,files:[file],confirmed:false,regId:exact.length===1&&!exact[0].candidate.members?exact[0].candidate.id:''};
      records.push(selected);
     }catch(e){failed.push(file.name+' — '+e.message);}
    }

@@ -755,7 +755,7 @@ route('POST','/api/admin/race-protocols/:id',async(req,res,u,body,{id})=>{
       throw new HttpError(409,'У команды уже есть протокол');
     if(body.batch===true){
       const {teamMatch}=await import('./public/protocols/match.mjs');
-      const match=teamMatch(protocol,candidates,linked);
+      const match=teamMatch(protocol,candidates,linked,filename);
       if(match.reason||match.candidate?.id!==regId||official)
         throw new HttpError(409,match.reason||'Проверьте команду вручную');
     }
