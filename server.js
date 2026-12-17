@@ -546,7 +546,7 @@ route('GET', '/api/race/history/:registration', async (req, res, u, body, params
     event: event.name, category: division.name, level: division.level, row,
     history: index.forRegistration(order.id),
     runMeters: division.kind === "first" ? 500 : 1000,
-    ...splits, comments
+    ...splits, comments:stageComments(comments), extraLaps:comments.extraLaps || []
   };
 });
 
@@ -656,6 +656,7 @@ const raceProtocolEvent = async id => {
 };
 
 // Keep notes separate from imported PDF data and private judging notes.
+function stageComments({extraLaps,...notes}) { return notes; }
 async function raceComments(req,res,u,body,{id,reg}) {
   need(u,'owner','admin');
   const ev = await raceProtocolEvent(id);
@@ -673,7 +674,7 @@ async function raceComments(req,res,u,body,{id,reg}) {
     const saved = (await db.query(`select protocol->'stages' as stages from race_protocols where event_id=$1
       and reg_id in (select jsonb_array_elements_text($2::jsonb)) order by created_at,reg_id limit 1`,
       [id, JSON.stringify(rows.map(r=>r.id))])).rows[0];
-    return {comments,revision,stations:(saved?.stages || []).map(s=>s.station)};
+    return {comments:stageComments(comments),extraLaps:comments.extraLaps || [],revision,stations:(saved?.stages || []).map(s=>s.station)};
   }
   if (!body.comments || typeof body.comments!=='object' || Array.isArray(body.comments)) throw bad('Проверьте комментарии');
   const next = {};
@@ -682,11 +683,15 @@ async function raceComments(req,res,u,body,{id,reg}) {
     const text = value.replace(/\s+/g,' ').trim();
     if (text) next[key] = text;
   }
+  const laps = body.extraLaps===undefined ? comments.extraLaps || [] : body.extraLaps;
+  if (!Array.isArray(laps) || laps.length>8 || laps.some(n=>!Number.isInteger(n)||n<1||n>8))
+    throw bad('Проверьте участки с лишним кругом');
+  if (laps.length) next.extraLaps=[...new Set(laps)].sort();
   if (revision!==body.revision || !(await db.query(`update registrations set race_comments=$2::jsonb
     where id=$1 and event_id=$3 and race_comments is not distinct from $4::jsonb returning id`,
     [current.id, Object.keys(next).length ? JSON.stringify(next) : null,id,current.race_comments])).rows.length)
     throw new HttpError(409,'Комментарии изменились. Откройте их заново');
-  return {comments:next};
+  return {comments:stageComments(next),extraLaps:next.extraLaps || []};
 }
 route('GET','/api/admin/race-comments/:id/:reg',raceComments);
 route('PUT','/api/admin/race-comments/:id/:reg',raceComments);
@@ -897,9 +902,38 @@ async function unlinkedHistoryForPeople(people) {
   return candidates.flatMap(x => archiveHistory.historyForLegacyRows(rows, x.person, events, x.who));
 }
 
+// The profile stores the given name and optional patronymic together.
+const namePart = value => String(value || '').trim().replace(/\s+/g,' ').toLowerCase();
+async function offlineMatches(q, uid, reg = null) {
+  const profile = (await q('select profile from users where id=$1'+(reg?' for update':''), [uid])).rows[0]?.profile;
+  if (!namePart(profile?.first) || !namePart(profile.last) || !/^\d{4}-\d{2}-\d{2}$/.test(profile.dob || '')) return [];
+  const rows = (await q(`select r.id,r.event_id,r.div_id,r.person from registrations r
+    where r.who='offline' and r.user_id is null and r.athlete_user is null
+      and r.status in ${INTEAM} and r.person->>'dob'=$2 and ($3::text is null or r.id=$3)
+      and not exists (select 1 from registrations own where ((own.user_id=$1 and own.who='me') or own.athlete_user=$1)
+        and own.event_id=r.event_id and own.status in ${INTEAM})
+    ${reg ? 'for update of r' : ''}`, [uid,profile.dob,reg])).rows;
+  return rows.filter(r => ['first','last','patronymic'].every(k => namePart(profile[k]) === namePart(r.person[k])))
+    .map(r => ({id:r.id,event:r.event_id,div:r.div_id}));
+}
+
+route('POST', '/api/regs/claim', async (req,res,u,body) => {
+  need(u);
+  const id = str(body.reg,30);
+  if (!id) throw bad('Выберите заявку');
+  await db.tx(async q => {
+    await q('select pg_advisory_xact_lock(hashtext($1))', ['kids']);
+    if (!(await offlineMatches(q,u.id,id)).length) throw bad('Заявка уже привязана или данные анкеты не совпадают');
+    await q(`update registrations set user_id=$2, who='me', updated_by=$3 where id=$1`, [id,u.id,'linked:'+u.email]);
+  });
+  dirty();
+  return {ok:true};
+});
+
 route('GET', '/api/session', async (req, res, u) => {
   if (!u) return { user: null, mailReady: mail.configured() || DEV_LOG_CODES };
   const orders = await myOrders(u.id);
+  const claimable = await offlineMatches(db.query.bind(db),u.id);
   // Read-only historical results: resolved again on every login and after a
   // profile change, including children managed by this authenticated adult.
   const archivedHistory = [
@@ -913,6 +947,7 @@ route('GET', '/api/session', async (req, res, u) => {
   const scores = (await db.query('select reg_id, workout_id, value, video, state from scores where reg_id in (select jsonb_array_elements_text($1::jsonb))', [JSON.stringify(orders.map(o => o.id))])).rows;
   return {
     user: { email: u.email, role: u.role, headEvents:await headJudgeEvents(u), judgeEvents:await judgeEvents(u), profile: u.profile, kids: u.kids, avatar: u.avatar || '' },
+    claimable,
     orders: orders.map(o => ['blocked', 'cancelled'].includes(o.status) ? o : { ...o, note: '' }), scores, archivedHistory,
     teams: await myTeams(u.id),
     crew: (await db.query('select id, event_id, role, status, avail, info from crew where user_id=$1 order by created_at', [u.id])).rows

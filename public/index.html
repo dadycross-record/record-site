@@ -362,6 +362,9 @@ label.f{display:flex;flex-direction:column;gap:6px;font-size:12.5px;color:var(--
 .race-notes-dialog::backdrop{background:#000a}
 .race-notes-dialog .row{position:sticky;bottom:-16px;background:var(--surface);padding:12px 0}
 .race-notes-dialog input{font-size:16px}
+.race-extra-lap{color:var(--accent);margin-bottom:4px}
+.race-note-field{display:grid;gap:6px;border-top:1px solid var(--line);padding-top:12px}
+.race-note-field .check{min-height:36px;margin:0}
 .race-splits summary{cursor:pointer;list-style:none;display:flex;justify-content:space-between;align-items:center;gap:8px;text-align:left;white-space:normal}
 .race-splits summary::-webkit-details-marker{display:none}
 .race-splits[open] summary span{transform:rotate(90deg)}
@@ -1129,7 +1132,7 @@ const RESULTS = {
 };
 
 /* orders: one preseeded online registration */
-let ORDERS = [], MYCREW = [], MYTEAMS = [], ARCHIVE_HISTORY = [];
+let CLAIMABLE = [], ORDERS = [], MYCREW = [], MYTEAMS = [], ARCHIVE_HISTORY = [];
 /* promo codes: pct = percent off the entry fee, rub = fixed roubles off; event "all" = any start */
 let PROMOS = [];
 /* who may open the organizer panel: owner (everything), admin (everything except access), judge (result review only) */
@@ -1915,13 +1918,17 @@ function racePenaltiesCard(penalties){
  return `<section class="race-penalties small"><div class="row"><b class="sp">Штрафы</b><b class="mono">+${raceFinishTime(total)}</b></div>
   <ul>${penalties.map(p=>`<li><span>${esc(p.label)}</span><span class="mono">+${raceFinishTime(p.time)}</span></li>`).join("")}</ul></section>`;
 }
-function raceSplitDashboard(stages,ageGroup,runMeters=1000,running=null,runPenalty=0,comments={}){
+function raceSplitDashboard(stages,ageGroup,runMeters=1000,running=null,runPenalty=0,comments={},extraLaps=[]){
  const valid=value=>Number.isFinite(value)&&value>0;
  const runs=stages.map(stage=>stage.run).filter(valid);
  const stations=stages.map(stage=>stage.stationTime).filter(valid);
  const names=stages.map(stage=>stage.station);
- const note=i=>comments[i]?`<div class="race-comment small"><b>${esc(raceInterval(i,names))}</b><div class="muted tiny">Комментарий организатора</div><div>${esc(comments[i])}</div></div>`:"";
- if(!runs.length&&!stations.length)return Object.keys(comments).map(Number).map(note).join("");
+ const marked=i=>extraLaps.includes(i)||comments[i];
+ const note=i=>marked(i)?`<div class="race-comment small">
+   ${extraLaps.includes(i)?`<div class="race-extra-lap"><b>Лишний круг · беговой участок ${i}</b></div>`:""}
+   <b>${esc(raceInterval(i,names))}</b>
+   ${comments[i]?`<div class="muted tiny">Комментарий организатора</div><div>${esc(comments[i])}</div>`:""}</div>`:"";
+ if(!runs.length&&!stations.length)return Array.from({length:8},(_,k)=>note(k+1)).join("");
  const sum=values=>values.reduce((total,value)=>total+value,0);
  const maxRun=Math.max(0,...runs),maxStation=Math.max(0,...stations);
  const shortRun=runMeters===500;
@@ -1938,13 +1945,13 @@ function raceSplitDashboard(stages,ageGroup,runMeters=1000,running=null,runPenal
    ${running?`<div class="small"><b>Место по бегу · ${running.categoryPlace} из ${running.count} в категории</b>
      ${running.agePlace?`<div>${running.agePlace}-е место в группе ${esc(ageLabel)}</div>`:""}
      <div class="muted">Лучшее время в категории · ${raceFinishTime(running.best)}${running.time>running.best?" · Отставание "+raceFinishTime(running.time-running.best):""}</div></div>`:""}
-   <details class="race-splits" ${Object.keys(comments).length?"open":""}><summary class="btn block">${shortRun?"Бег и станции":"Километры и станции"} <span aria-hidden="true">›</span></summary>
+   <details class="race-splits" ${extraLaps.length||Object.keys(comments).length?"open":""}><summary class="btn block">${shortRun?"Бег и станции":"Километры и станции"} <span aria-hidden="true">›</span></summary>
    <fieldset aria-label="Показать этапы">${filters.map(([id,label])=>`<label><input type="radio" name="race-stage-filter" value="${id}" ${id==="all"?"checked":""}>${label}</label>`).join("")}</fieldset>
    <div role="table" aria-label="Время и места по этапам">
    <div class="race-stage-line muted" role="row"><span role="columnheader">Этап</span><span role="columnheader">Время</span><span role="columnheader" aria-label="В категории">Кат.</span><span role="columnheader" aria-label="По возрасту">${esc(ageLabel)}</span></div>
    ${Array.from({length:8},(_,i)=>{
      const stage=stages[i]||{};
-     return (comments[i+1]?`<div role="row"><div role="cell" aria-colspan="4">${note(i+1)}</div></div>`:"")+stageLine(shortRun?`Бег ${i+1} · 500 м`:`${i+1} км`,stage.run,maxRun,true,stage.runCategoryPlace,stage.runAgePlace,stage.runBest)+stageLine(`${i+1}. ${stage.station || "Станция"}`,stage.stationTime,maxStation,false,stage.categoryPlace,stage.agePlace);
+     return (marked(i+1)?`<div role="row"><div role="cell" aria-colspan="4">${note(i+1)}</div></div>`:"")+stageLine(shortRun?`Бег ${i+1} · 500 м`:`${i+1} км`,stage.run,maxRun,true,stage.runCategoryPlace,stage.runAgePlace,stage.runBest)+stageLine(`${i+1}. ${stage.station || "Станция"}`,stage.stationTime,maxStation,false,stage.categoryPlace,stage.agePlace);
    }).join("")}</div>
    <p class="muted tiny" style="margin-top:8px">На каждом этапе сравниваем финишировавших с отметкой времени. Место по бегу считаем по сумме всех 8 отрезков без штрафов. Лучшее время показано по категории.</p></details>`;
 }
@@ -1980,7 +1987,7 @@ function raceFinishScreen(){
     ${row.agePlace?`<div><b>${row.agePlace}-е</b><span class="muted">В зачёте ${esc(ageLabel)}</span></div>`:""}
   </div>`:""}
   ${racePenaltiesCard(payload.penalties)}
-  ${raceSplitDashboard(payload.stages||[],row.ageGroup,payload.runMeters,payload.running,payload.runPenalty,payload.comments)}</div>
+  ${raceSplitDashboard(payload.stages||[],row.ageGroup,payload.runMeters,payload.running,payload.runPenalty,payload.comments,payload.extraLaps)}</div>
   ${comparison?`<div class="card"><h2>История гонок</h2>${comparison}</div>`:""}</div>`};
 }
 async function loadRaceFinish(reg){
@@ -2347,6 +2354,7 @@ me(){
   const nm = ME.first ? `${ME.first} ${ME.last}` : USER.email;
   const ini = ME.first ? (ME.first[0]+(ME.last[0]||"")) : USER.email[0].toUpperCase();
   return {title:null, html:`
+   ${claimCards()}
    <div class="pcard"><div class="row">${avatarBox(ini)}<div class="sp"><div style="font-weight:700;font-size:18px">${esc(nm)}</div><div class="muted small">${esc(ME.affiliate||USER.email)}</div></div></div>
    </div>
    <h2 class="sec">Мои выступления</h2>
@@ -2450,6 +2458,7 @@ orders(){
   const crew=selected.id==="self"?MYCREW.filter(c=>!historyHidden("crew",c.id)&&(pastStart(c.event)===(period==="ended"))):[];
   const nm=[ME.first,ME.last].filter(Boolean).join(" ")||"Я";
   return {title:"Мои старты",html:`
+  ${selected.id==="self"?claimCards():""}
   <div class="pills profile-performers" role="tablist" aria-label="Участник">${groups.map(g=>`<button role="tab" aria-selected="${g.id===selected.id}" data-orders-performer="${esc(g.id)}" title="${esc(g.id==="self"?nm:g.name)}">${esc(g.id==="self"?"Я":g.name)}</button>`).join("")}</div>
   <div class="tabs" role="tablist" style="margin-top:12px">${[["current","Актуальные"],["ended","Завершённые"]].map(([id,title])=>`<button role="tab" aria-selected="${id===period}" data-start-period="${id}">${title}</button>`).join("")}</div>
   ${items.length?rows:""}${myCrewList(crew)}${!items.length&&!crew.length?'<div class="empty">В этом разделе стартов пока нет</div>':""}`};
@@ -2481,7 +2490,7 @@ profile(){
   const edit = S.p.edit || !profileReady();
   if (!edit){
     const kv = [["Фамилия и имя",`${ME.last} ${ME.first}`],["Пол",ME.gender==="F"?"Женский":"Мужской"],["Дата рождения",ME.dob?dShort(ME.dob):"—"],["Клуб",ME.affiliate||"—"],["Футболка",ME.size||"не выбрана"],["Телефон",ME.phone||"—"],["Email",USER.email],["Telegram",ME.tg||"—"],["Экстренный контакт",ME.emName?`${ME.emName}, ${ME.emPhone}`:"—"]];
-    return {title:"Анкета участника", html:`<div class="card kv">${kv.map(([k,v])=>`<dt>${k}</dt><dd>${esc(v)}</dd>`).join("")}</div>
+    return {title:"Анкета участника", html:`${claimCards()}<div class="card kv">${kv.map(([k,v])=>`<dt>${k}</dt><dd>${esc(v)}</dd>`).join("")}</div>
      <div class="stack" style="margin-top:14px"><button class="btn block" data-go="profile" data-edit="1">Изменить анкету</button></div>
      <div class="rule" style="margin-top:12px">Анкета заполняется один раз и подставляется в каждую регистрацию.</div>
      ${ME.kids.length?`<h2 class="sec">Дети</h2><div class="stack">${ME.kids.map(kidCard).join("")}</div>`:""}
@@ -2491,7 +2500,7 @@ profile(){
   }
   const v = S.p.v || {...ME, kids:ME.kids.map(k=>({...k}))}; S.p.v = v; const e = S.p.e || {};
   const sel = (id,cur,arr) => `<select class="inp" id="${id}">${arr.map(([k,l])=>`<option value="${k}" ${k===cur?"selected":""}>${l}</option>`).join("")}</select>`;
-  return {title:"Анкета участника", html:`<div class="card row" style="gap:14px;margin-bottom:14px">${avatarBox(((v.first||"")[0]||"")+((v.last||"")[0]||"")||"?", true)}<div class="stack sp" style="gap:6px"><b>Фото профиля</b><div class="muted tiny">По желанию. После выбора фото можно подвинуть и приблизить, чтобы в круг попало нужное. Видно только вам.</div><div class="row wrap"><button type="button" class="btn sm" data-act="avup">${ME.avatar?"Заменить":"Загрузить фото"}</button>${ME.avatar?'<button type="button" class="btn sm ghost" data-act="avdel">Убрать</button>':""}</div></div></div>
+  return {title:"Анкета участника", html:`${claimCards()}<div class="card row" style="gap:14px;margin-bottom:14px">${avatarBox(((v.first||"")[0]||"")+((v.last||"")[0]||"")||"?", true)}<div class="stack sp" style="gap:6px"><b>Фото профиля</b><div class="muted tiny">По желанию. После выбора фото можно подвинуть и приблизить, чтобы в круг попало нужное. Видно только вам.</div><div class="row wrap"><button type="button" class="btn sm" data-act="avup">${ME.avatar?"Заменить":"Загрузить фото"}</button>${ME.avatar?'<button type="button" class="btn sm ghost" data-act="avdel">Убрать</button>':""}</div></div></div>
 
    <form class="stack" id="fProfile" novalidate>
     <div class="grid2"><label class="f">Фамилия<input class="inp ${e.last?"err":""}" id="pLast" value="${esc(v.last)}" autocomplete="family-name"></label><label class="f">Имя<input class="inp ${e.first?"err":""}" id="pFirst" value="${esc(v.first)}" autocomplete="given-name"></label></div>
@@ -3830,7 +3839,7 @@ adminResults(){
     return `<h2 class="sec" style="display:flex;justify-content:space-between;gap:10px;align-items:baseline"><span>${esc(div.name)}</span><span class="muted tiny" style="text-transform:none;letter-spacing:0">внесено ${nDone} из ${nAll}</span></h2>
     ${ws.length?`<div class="card tbl-wrap resgrid-wrap" style="padding:0"><table class="tbl resgrid"><thead><tr><th class="nm">${div.type==="team"?"Команда":"Атлет"}</th>${ws.map(w=>`<th title="${esc(w.name)}">${race&&w.type==="time"?"Итоговое время":esc(w.name.split(" · ")[0])}${race&&w.type==="time"?"":`<div class="muted tiny" style="font-weight:400;text-transform:none;letter-spacing:0">${{time:"время / повт.",reps:"повторения",load:"кг",place:"место"}[w.type]||""}${w.cap?" · "+Math.floor(w.cap/60)+":"+String(w.cap%60).padStart(2,"0"):""}</div>`}</th>`).join("")}${race?"":'<th class="num">Итог</th>'}${owner?'<th class="pen">Штраф<div class="muted tiny" style="font-weight:400;text-transform:none;letter-spacing:0">видите только вы</div></th>':""}</tr></thead><tbody>
       ${lines.map(L=>{ const r=rk(L); return `<tr><td class="nm"><b>${esc(L.name)}</b>${L.sub?`<div class="muted tiny">${esc(L.sub)}</div>`:""}${q&&!R.div?`<div class="muted tiny">${esc(div.name)}</div>`:""}
-        ${protocols?`<div><button type="button" class="linkbtn small" style="white-space:normal;min-height:40px" data-race-notes="${esc(L.reg)}" data-name="${esc(L.name)}">Добавить комментарий</button></div>`:""}</td>
+        ${protocols?`<div><button type="button" class="linkbtn small" style="white-space:normal;min-height:40px" data-race-notes="${esc(L.reg)}" data-name="${esc(L.name)}">Лишний круг / комментарий</button></div>`:""}</td>
         ${ws.map((w,wi)=>{ const v=L.vals[wi]; return `<td data-result-label="${race&&w.type==="time"?"Итоговое время":esc(w.name.split(" · ")[0])}"><input class="inp mono ${v===null?"miss":""}" data-rsreg="${L.reg}" data-rsw="${w.id}" data-rsev="${ev.id}" value="${esc(race&&w.type==="time"&&typeof v==="number"?raceFinishTime(v):resInput(w.type,v))}" placeholder="${v===null?"—":""}" inputmode="${w.type==="time"?"text":"decimal"}" autocomplete="off" aria-label="${esc(L.name)} · ${esc(w.name)}" ${L.unpaid?"readonly":""}>${RecordManualFinish.allows(ev,div.id,w)?manualFinishForm(ev,L,w):""}${!race&&v!==null&&r?`<div class="muted tiny rsmeta">#${r.wr[wi]}${pts?" · "+r.wp[wi]:""}</div>`:""}${judgeInput(ev,L.reg,w.id)}</td>`; }).join("")}
         ${race?"":`<td class="num mono" data-result-label="Итог">${r&&L.vals.some(v=>v!==null)?`<b>${r.place}</b><div class="muted tiny">${pts?r.pts+" б.":"Σ "+r.pts}</div>`:"—"}</td>`}
         ${owner?`<td class="pen" data-result-label="Штраф"><input class="inp" data-pen="${L.reg}" aria-label="Штраф · ${esc(L.name)}" value="${esc((ADM.PENALTIES||{})[L.reg]||"")}" placeholder="Нарушение, решение…" maxlength="500" autocomplete="off"></td>`:""}</tr>`; }).join("")}
@@ -4340,11 +4349,21 @@ async function loadContent(forceFull=false, background){
   if (canEdit()&&fullContentReady) persist.last = contentJson();
   return true;
 }
+function claimCards(){
+  return CLAIMABLE.map(o=>{
+    const ev=EVENTS.find(e=>e.id===o.event);
+    if(!ev)return "";
+    const div=ev.divisions.find(d=>d.id===o.div);
+    return `<div class="card stack"><b>${esc(ev.name)}</b><div class="small">Найдена заявка по ФИО и дате рождения${div?" · "+esc(div.name):""}</div>
+      <button type="button" class="btn block" data-claim="${esc(o.id)}">Привязать аккаунт</button></div>`;
+  }).join("");
+}
 async function loadSession(background){
   const s = await api("GET","/api/session",undefined,background?.signal);
   const snapshot=JSON.stringify(s);
   if(background&&(!background.valid()||snapshot===lastSessionSnapshot))return false;
   lastSessionSnapshot=snapshot;
+  CLAIMABLE = s.user ? s.claimable||[] : [];
   USER = s.user; if (s.mailReady!==undefined) MAIL_READY = s.mailReady;
   Object.keys(ME).forEach(k=>{ if (k!=="kids") ME[k]=""; }); ME.gender="M"; ME.kids=[];
   if (USER){ Object.assign(ME, USER.profile||{}); ME.kids = USER.kids||[]; ME.email = USER.email; ME.avatar = USER.avatar||""; ORDERS = s.orders||[]; MYSCORES = s.scores||[]; MYCREW = s.crew||[]; MYTEAMS = s.teams||[]; }
@@ -4753,11 +4772,13 @@ async function editRaceNotes(button){
  dialog.onclose=()=>dialog.remove();
  dialog.showModal();
  try{
-  const {comments,stations,revision}=await api("GET",url);
+  const {comments,stations,revision,extraLaps=[]}=await api("GET",url);
   if(!dialog.open)return;
   dialog.innerHTML=`<form class="stack"><b>${esc(button.dataset.name)}</b>
-    <div class="small">Комментарий увидят участники этой заявки в статистике гонки. Чтобы удалить строку, очистите поле и сохраните.</div>
-    ${Array.from({length:8},(_,k)=>`<label class="f">${esc(raceInterval(k+1,stations))}<input class="inp" name="${k+1}" maxlength="240" autocomplete="off" placeholder="Например, лишний круг" value="${esc(comments[k+1]||"")}"></label>`).join("")}
+    <div class="small">Отметьте участок, где участник пробежал лишний круг. Отметку и комментарий увидят в статистике гонки. Время и штрафы не изменятся.</div>
+    ${Array.from({length:8},(_,k)=>`<div class="race-note-field"><b class="small" id="lap-${k}">${esc(raceInterval(k+1,stations))}</b>
+      <label class="check"><input type="checkbox" data-extra-lap="${k+1}" aria-describedby="lap-${k}" ${extraLaps.includes(k+1)?"checked":""}><span>Лишний круг</span></label>
+      <input class="inp" name="${k+1}" aria-label="Комментарий к участку ${k+1}" maxlength="240" autocomplete="off" placeholder="Комментарий (необязательно)" value="${esc(comments[k+1]||"")}"></div>`).join("")}
     <div class="err" role="alert"></div><div class="row wrap"><button type="submit" class="btn sm">Сохранить</button><button type="button" class="btn sm ghost">Закрыть</button></div></form>`;
   dialog.querySelector("button[type=button]").onclick=()=>dialog.close();
   dialog.querySelector("form").onsubmit=async e=>{
@@ -4765,10 +4786,11 @@ async function editRaceNotes(button){
    const form=e.currentTarget, save=form.querySelector("button[type=submit]");
    save.disabled=true;
    try{
-    await api("PUT",url,{comments:Object.fromEntries(new FormData(form)),revision});
+    const laps=Array.from(form.querySelectorAll("[data-extra-lap]:checked"),el=>Number(el.dataset.extraLap));
+    await api("PUT",url,{comments:Object.fromEntries(new FormData(form)),extraLaps:laps,revision});
     raceFinishRequests.clear();
     dialog.close();
-    toast("Комментарии сохранены");
+    toast("Отметки и комментарии сохранены");
    }catch(err){save.disabled=false;form.querySelector(".err").textContent=err.message;}
   };
  }catch(err){dialog.close();toast(err.message);}
@@ -5184,6 +5206,16 @@ function render(){
 document.addEventListener("click", e=>{
   const t = e.target.closest("button,[data-go],[data-divopen]"); if(!t) return;
   const ds = t.dataset;
+  if(ds.claim){
+    t.disabled=true;
+    api("POST","/api/regs/claim",{reg:ds.claim}).then(async()=>{
+      await loadSession();
+      const order=ORDERS.find(o=>o.id===ds.claim);
+      go("orders",{performer:"self",period:order&&(order.raceFinish||pastStart(order.event))?"ended":"current"});
+      toast("Заявка привязана к вашему аккаунту");
+    }).catch(err=>{t.disabled=false;toast(err.message);});
+    return;
+  }
   if (ds.ck){ const was=MK_ON; try{ localStorage.setItem(MK_KEY, JSON.stringify({c:ds.ck,t:Date.now()})); }catch(_){} document.querySelectorAll(".ckbar").forEach(x=>x.remove()); if (ds.ck==="all") mkStart(); else if (was) location.reload(); return; }
   if (ds.act==="cookies"){ cookieBar(true); return; }
   if(ds.act==="save-location"&&S.route==="adminEvent"&&canEdit()){ saveEventLocation(curEv()); return; }
