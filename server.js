@@ -515,6 +515,14 @@ route('GET', '/api/race/leaderboard/:id', async (req, res, u, body, params) => {
 route('GET', '/api/race/history/:registration', async (req, res, u, body, params) => {
   need(u);
   const order = (await myOrders(u.id)).find(r => r.id === params.registration);
+  return raceResultForOrder(order);
+});
+route('GET','/api/admin/race/history/:registration',async(req,res,u,body,params)=>{
+  need(u,'owner','admin');
+  const order=(await db.query('select id,pub,event_id as event,div_id as div from registrations where id=$1',[params.registration])).rows[0];
+  return raceResultForOrder(order);
+});
+async function raceResultForOrder(order) {
   if (!order) throw new HttpError(404, 'Результат не найден');
   const events = publishedRaces((await rawContent()).EVENTS || []);
   const event = events.find(e => e.id === order.event);
@@ -548,7 +556,7 @@ route('GET', '/api/race/history/:registration', async (req, res, u, body, params
     runMeters: division.kind === "first" ? 500 : 1000,
     ...splits, comments:stageComments(comments), extraLaps:comments.extraLaps || []
   };
-});
+}
 
 /* RECORD RACE heat planner — separate from CrossFit results. */
 const raceHeatEvent = async id => {
@@ -1778,7 +1786,13 @@ route('POST', '/api/admin/athlete', async (req, res, u, body) => {
   need(u, 'owner', 'admin');
   const type = str(body.type, 10), id = str(body.id, 300);
   const userCard = x => ({ id: String(x.id), email: x.email, created: x.created_at, profile: x.profile || {}, avatar: x.avatar || '' });
-  const regsOut = rows => rows.map(r => ({ ...orderOut(r), email: r.email || '', created: r.created_at, ...(u.role === 'owner' && r.penalty ? { penalty: r.penalty } : {}) }));
+  const regsOut = async rows => {
+    const finishes=await raceFinishesForOrders(rows);
+    const heats=await raceHeatsForOrders(rows.filter(r=>!finishes.has(r.id)));
+    return rows.map(r=>({...orderOut(r),email:r.email||'',created:r.created_at,
+      raceFinish:finishes.get(r.id),raceHeat:heats.get(r.id),
+      ...(u.role==='owner'&&r.penalty?{penalty:r.penalty}:{})}));
+  };
   const regSel = `select r.*, x.email from registrations r left join users x on x.id=r.user_id`;
   if (type === 'user') {
     const x = (await db.query('select * from users where id=$1', [Number(id) || 0])).rows[0];
@@ -1791,7 +1805,7 @@ route('POST', '/api/admin/athlete', async (req, res, u, body) => {
     const kidRegs = (await db.query(`${regSel} where r.user_id=$1 and r.who<>'me' order by r.created_at desc`, [x.id])).rows;
     const crew = (await db.query('select * from crew where user_id=$1 order by created_at desc', [x.id])).rows;
     return { type, user: userCard(x), kids: kids.map(k => ({ id: k.id, first: k.first, last: k.last, dob: k.dob, gender: k.gender, affiliate: k.affiliate, size:k.size, print:k.print, others: k.others })),
-      fromKid, regs: regsOut(regs), kidRegs: regsOut(kidRegs), archived: [...archiveHistory.historyForPerson(recordCup, x.profile || {}), ...(await unlinkedHistoryForPeople([{ person: x.profile || {}, who: 'self' }]))], crew: crew.map(c => ({ event: c.event_id, role: c.role, status: c.status })) };
+      fromKid, regs: await regsOut(regs), kidRegs: await regsOut(kidRegs), archived: [...archiveHistory.historyForPerson(recordCup, x.profile || {}), ...(await unlinkedHistoryForPeople([{ person: x.profile || {}, who: 'self' }]))], crew: crew.map(c => ({ event: c.event_id, role: c.role, status: c.status })) };
   }
   if (type === 'kid') {
     const k = (await db.query('select * from kids where id=$1', [id])).rows[0];
@@ -1800,12 +1814,12 @@ route('POST', '/api/admin/athlete', async (req, res, u, body) => {
     const owner = k.owner_user ? (await db.query('select * from users where id=$1', [k.owner_user])).rows[0] : null;
     const regs = (await db.query(`${regSel} where r.who=$1 order by r.created_at desc`, [k.id])).rows;
     return { type, kid: { id: k.id, first: k.first, last: k.last, dob: k.dob, gender: k.gender, affiliate: k.affiliate, size:k.size, print:k.print, created: k.created_at },
-      parents: parents.map(y => ({ ...userCard(y), linked: y.linked })), owner: owner ? userCard(owner) : null, regs: regsOut(regs), archived: [...archiveHistory.historyForPerson(recordCup, k), ...(await unlinkedHistoryForPeople([{ person: k, who: 'self' }]))] };
+      parents: parents.map(y => ({ ...userCard(y), linked: y.linked })), owner: owner ? userCard(owner) : null, regs: await regsOut(regs), archived: [...archiveHistory.historyForPerson(recordCup, k), ...(await unlinkedHistoryForPeople([{ person: k, who: 'self' }]))] };
   }
   if (type === 'guest') {
     let key; try { key = JSON.parse(id); } catch (_) { throw bad('Неверный запрос'); }
     const regs = (await db.query(`${regSel} where r.user_id is null and r.athlete_user is null and r.who in ('me','offline') and coalesce(r.person->>'last','')=$1 and coalesce(r.person->>'first','')=$2 and coalesce(r.person->>'dob','')=$3 order by r.created_at desc`, key.slice(0, 3).map(String))).rows;
-    return { type, guest: { last: key[0], first: key[1], dob: key[2] }, regs: regsOut(regs), archived: archiveHistory.historyForPerson(recordCup, { last: key[0], first: key[1], dob: key[2] }) };
+    return { type, guest: { last: key[0], first: key[1], dob: key[2] }, regs: await regsOut(regs), archived: archiveHistory.historyForPerson(recordCup, { last: key[0], first: key[1], dob: key[2] }) };
   }
   if (type === 'archive') {
     const match = archiveHistory.archivePeople(recordCup).find(p => p.id === id);
