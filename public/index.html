@@ -510,7 +510,7 @@ select.inp{appearance:none;background-image:linear-gradient(45deg,transparent 50
 #qr{display:block;margin:0 auto;border-radius:12px;background:#fff;padding:12px;max-width:100%}
 
 /* tabbar */
-.tabbar{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:min(100%,480px);display:grid;grid-template-columns:repeat(4,1fr);background:rgba(14,14,13,.96);backdrop-filter:blur(10px);border-top:1px solid var(--line);padding:6px 4px calc(6px + env(safe-area-inset-bottom,0px));z-index:30}
+.tabbar{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:min(100%,480px);display:grid;grid-template-columns:1fr 1fr 1.28fr .75fr 1fr;background:rgba(14,14,13,.96);backdrop-filter:blur(10px);border-top:1px solid var(--line);padding:6px 4px calc(6px + env(safe-area-inset-bottom,0px));z-index:30}
 .tabbar button{border:0;background:none;display:flex;flex-direction:column;align-items:center;gap:3px;padding:6px 0;font-size:10.5px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--dim)}
 .tabbar button[aria-current="page"]{color:var(--accent)}
 .ckbar{position:fixed;left:12px;right:12px;bottom:84px;z-index:70;max-width:560px;margin:0 auto;background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:14px 16px;box-shadow:0 10px 40px rgba(0,0,0,.5);font-size:13px;line-height:1.45}.ckbar p{margin:0 0 10px}.ckbar a{color:var(--accent)}@media(min-width:900px){.ckbar{bottom:20px}}
@@ -864,7 +864,7 @@ h2.ch{font-family:var(--f-display);font-weight:800;font-size:clamp(24px,7vw,40px
   .finder-home{flex-direction:column;align-items:stretch}
   .finder-home>.finder-links{flex-direction:row;flex-wrap:wrap}
   .finder-home>.finder-links>*{flex:1 1 135px;min-width:0;white-space:normal}
-  .tabbar{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .tabbar{grid-template-columns:1fr 1fr 1.28fr .75fr 1fr}
   .tabbar button{min-width:0;letter-spacing:0;font-size:clamp(9px,2.7vw,10.5px);overflow-wrap:anywhere}
 }
 @media(max-width:380px){
@@ -936,6 +936,29 @@ h2.ch{font-family:var(--f-display);font-weight:800;font-size:clamp(24px,7vw,40px
   .race-heat-page .heat-main-actions {grid-template-columns:minmax(0,1fr)}
   .race-heat-page .heat-inline-actions {grid-template-columns:repeat(2,minmax(0,1fr))}
 }
+@media(max-width:570px){.tabbar button{font-size:clamp(9px,2.4vw,10.5px);letter-spacing:0;white-space:nowrap;min-width:0}}
+@media(min-width:960px) and (max-width:1120px){.topnav button{padding-inline:9px}}
+.album-dialog{width:min(94vw,480px);max-height:88dvh;overflow:auto;background:var(--surface);color:inherit;border:1px solid var(--line);border-radius:16px;padding:16px;margin:auto;overflow-wrap:anywhere}
+.album-dialog::backdrop{background:#000a}
+.album-body{margin-top:14px}
+.album-row{border-top:1px solid var(--line);padding-top:12px}
+.album-row input{min-width:0;font-size:16px}
+.album-dialog .btn{white-space:normal;height:auto}
+.album-row .linkbtn{align-self:flex-start}
+.photo-link{display:inline-flex;align-items:center;justify-content:center;min-height:32px;padding:5px 10px;border:1px solid var(--accent);border-radius:9px;color:var(--accent);background:#171512;font-size:12px;font-weight:700;white-space:nowrap;cursor:pointer}
+.ev .photo-link{position:relative;z-index:5;pointer-events:auto}
+.ev .event-hit{position:absolute;inset:0;width:100%;height:100%;background:transparent;border:none;z-index:4;cursor:pointer}
+.ev.comp-card .event-hit{z-index:2}
+.ev.comp-card .comp-content{pointer-events:none}
+.ev:has(.event-hit:focus-visible){outline:2px solid var(--accent)}
+.ev .photo-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.ev.comp-card .photo-actions .comp-state{margin:0}
+@media(max-width:389px){
+ .ev.comp-card.comp-archive:has(.photo-link) .comp-body{flex-direction:column-reverse;align-items:flex-start;gap:8px}
+ .ev.comp-card.comp-archive:has(.photo-link) :is(.comp-info,.comp-date){max-width:100%}
+ .ev.comp-card.comp-archive:has(.photo-link) .comp-date{font-size:11px}
+ .ev.comp-card .photo-link{font-size:11px;padding:4px 8px}
+}
 </style>
 
 </head>
@@ -962,6 +985,7 @@ h2.ch{font-family:var(--f-display);font-weight:800;font-size:clamp(24px,7vw,40px
     <button data-tab="home"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>Главная</button>
     <button data-tab="events"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0zM7 6H4a3 3 0 0 0 3 4M17 6h3a3 3 0 0 1-3 4"/></svg>Старты</button>
     <button data-tab="leaderboard"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 20h16M6 20V10h4v10M10 20V5h4v15M14 20v-7h4v7"/></svg>Лидерборд</button>
+    <button data-tab="photos"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2"/><path d="m4 18 5-4 3 2 4-5 5 6"/></svg>Фото</button>
     <button data-tab="me"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>Профиль</button>
   </nav>
 </div>
@@ -1373,6 +1397,7 @@ function tab(t, keepLeaderboard=false){
     S.lb.filterYear="all"; S.lb.filterMonth="all";
   }
   S.stack=[]; go(t,{},false);
+  if(t==="photos"&&lbEvents().some(e=>eventAlbums(e).length))evSheet(true);
 }
 function toast(msg){ document.querySelectorAll(".toast").forEach(x=>x.remove()); const t=document.createElement("div"); t.className="toast"; t.textContent=msg; document.body.appendChild(t); setTimeout(()=>t.remove(),2400); }
 const MK_KEY="rcrd-cookies"; let MK_ON=false, mkLast="";
@@ -1393,14 +1418,14 @@ function cookieBar(force){
   b.innerHTML=`<p>Мы используем cookies: необходимые — чтобы работали формы и вход, и аналитические Яндекс Метрики — чтобы понимать, что на сайте удобно, а что нет. Аналитические включим только с вашего согласия. <a href="/docs/privacy" target="_blank">Подробнее</a></p><div class="row"><button class="btn sm" data-ck="all">Принять</button><button class="btn sm ghost" data-ck="need">Только необходимые</button></div>`;
   document.body.appendChild(b);
 }
-const ROOT_TAB = {raceFinish:"leaderboard",kidInvite:"me",crewManage:"me",invite:"events",crewApply:"events",login:"me",home:"home",events:"events",event:"events",divisions:"events",team:"events",teamCreate:"events",teamJoin:"events",form:"events",pay:"events",done:"events",fail:"events",leaderboard:"leaderboard",me:"me",orders:"me",messages:"me",score:"me",qr:"me",profile:"me",admin:"me",adminEvent:"me",adminDiv:"me",adminWod:"me",adminPeople:"me",adminSch:"me",adminPromo:"me",adminClub:"me",adminClubEdit:"me"};
+const ROOT_TAB = {photos:"photos",raceFinish:"leaderboard",kidInvite:"me",crewManage:"me",invite:"events",crewApply:"events",login:"me",home:"home",events:"events",event:"events",divisions:"events",team:"events",teamCreate:"events",teamJoin:"events",form:"events",pay:"events",done:"events",fail:"events",leaderboard:"leaderboard",me:"me",orders:"me",messages:"me",score:"me",qr:"me",profile:"me",admin:"me",adminEvent:"me",adminDiv:"me",adminWod:"me",adminPeople:"me",adminSch:"me",adminPromo:"me",adminClub:"me",adminClubEdit:"me"};
 
 function header(title){
   if (isClub()) return clubHeader();
   if (!title) return `<button class="mark" data-tab="home" aria-label="Record, на главную">${LOGO}</button>${topnav()}${modeSw()}`;
   return `<button class="back" data-act="back" aria-label="Назад"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M15 18l-6-6 6-6"/></svg></button><h1>${esc(title)}</h1>${topnav()}${modeSw(true)}`;
 }
-const NAV = [["home","Главная"],["events","Старты"],["leaderboard","Лидерборд"],["me","Профиль"]];
+const NAV = [["home","Главная"],["events","Старты"],["leaderboard","Лидерборд"],["photos","Фото"],["me","Профиль"]];
 function topnav(){ const cur = ROOT_TAB[S.route]; return `<nav class="topnav" aria-label="Разделы">${NAV.map(([k,l])=>`<button data-tab="${k}" ${cur===k?'aria-current="page"':""}>${l}</button>`).join("")}</nav>`; }
 const WIDTH = {adminAthlete:"mid",adminResults:"wide",club:"wide",adminClub:"mid",adminClubEdit:"mid",home:"wide",events:"wide",leaderboard:"wide",admin:"wide",adminPeople:"wide",orders:"wide",messages:"mid",divisions:"wide",event:"mid",teamJoin:"mid"};
 const statusChip = s => ({open:'<span class="chip open">Регистрация открыта</span>',live:'<span class="chip live">Идёт</span>',ended:'<span class="chip ended">Завершён</span>',draft:'<span class="chip neutral">Черновик</span>'}[s]);
@@ -2129,7 +2154,7 @@ event(){
   const canReg = registrationIsOpen(ev);
   const selfCanReg = ev.divisions.some(d=>{ const w=S.who; S.who="me"; const ok=!eligibility(ev,d); S.who=w; return ok; });
   const childCanReg = ME.kids.some(k=>ev.divisions.some(d=>{ const w=S.who; S.who=k.id; const ok=!eligibility(ev,d); S.who=w; return ok; }));
-  return {title:ev.name, html:`<div class="row" style="margin-bottom:12px">${eventStatusChip(ev)}</div><div class="tabs" role="tablist">${tabsHtml}</div><div style="margin-top:14px">${body}</div>
+  return {title:ev.name, html:`<div class="row wrap" style="margin-bottom:12px">${eventStatusChip(ev)}${photoButton(ev)}</div><div class="tabs" role="tablist">${tabsHtml}</div><div style="margin-top:14px">${body}</div>
    ${heats?"":`<div class="sticky-cta" style="bottom:64px">${ev.status==="ended"?`<button class="btn block" data-lbev="${esc(ev.id)}">Открыть лидерборд</button>`:hasReg(ev.id)&&canReg&&childCanReg&&!selfCanReg?`<div class="grid2"><button class="btn dark" data-go="orders">Мои старты</button><button class="btn" data-go="divisions" data-ev="${ev.id}">Записать ребёнка</button></div>`:hasReg(ev.id)&&!(canReg&&selfCanReg)?`<button class="btn block dark" data-go="orders">Вы зарегистрированы · Мои старты</button>`:hasReg(ev.id)&&canReg?`<div class="grid2"><button class="btn dark" data-go="orders">Мои старты</button><button class="btn" data-go="divisions" data-ev="${ev.id}">Ещё категория</button></div>`:canReg?`<button class="btn block" data-go="divisions" data-ev="${ev.id}">Зарегистрироваться</button>`:`<button class="btn block" disabled>${ev.status==="draft"?"Черновик — участники его не видят":"Регистрация закрыта"}</button>`}</div><div style="height:70px"></div>`}`, after:()=>{ const b=document.querySelector('#view .tabs [aria-selected="true"]'); if (b && b.parentElement) b.parentElement.scrollLeft = b.offsetLeft - 8; heats?.after?.(); }};
 },
 divisions(){
@@ -2311,6 +2336,10 @@ fail(){
    <div style="font-family:var(--f-display);font-weight:800;font-size:20px;text-transform:uppercase">Банк отклонил платёж</div>
    <p class="muted">Деньги не списаны. Место держится ещё 15 минут — попробуйте другую карту.</p>
    <button class="btn block" data-act="retry">Повторить оплату</button></div>`};
+},
+photos(){
+ const available=lbEvents().some(e=>eventAlbums(e).length);
+ return {title:"Фото",html:`<div class="card stack"><h2>Фото соревнований</h2>${available?'<button class="btn block" data-photo-select>Выбрать старт</button>':'<p class="muted">Альбомы появятся здесь после публикации фотографий.</p>'}</div>`};
 },
 leaderboard(){
   const L = S.lb;
@@ -2558,29 +2587,31 @@ function eventDateBox(ev){
   return `<span class="ev-date range ${sameMonth?"":"cross-month"}" aria-label="Даты: ${esc(dateRange(ev))}"><b>${esc(dateText)}</b><span>${esc(dateSub)}</span></span>`;
 }
 function evCard(ev, archived=false, competition=false){
+  const photo=photoButton(ev);
+  const hit=`<button type="button" class="event-hit" data-go="event" data-ev="${esc(ev.id)}" aria-label="${esc(ev.name)}"></button>`;
   if(competition){
     const done=archived||isArchivedEvent(ev);
     const year=String(ev.date||"").slice(0,4);
     const dateCaption=String(ev.cardDateText||((dateRange(ev)||"Дата уточняется")+(year?" "+year:""))).trim().toLocaleUpperCase("ru");
     const picture=ev.cover?'<span class="comp-photo" aria-hidden="true" style="background-image:url('+esc(ev.cover)+')"></span>':"";
     const eventLabel=String(ev.en||"ЦЕНТР СПОРТА «РЕКОРД»").trim();
-    return '<button class="ev comp-card '+(done?'comp-archive':'comp-featured')+' '+(ev.cover?'comp-with-photo':'comp-without-photo')+'" data-go="event" data-ev="'+esc(ev.id)+'">'+
+    return '<div class="ev comp-card '+(done?'comp-archive':'comp-featured')+' '+(ev.cover?'comp-with-photo':'comp-without-photo')+'">'+hit+
       picture+'<span class="comp-shade" aria-hidden="true"></span><span class="comp-stripes" aria-hidden="true"></span>'+
       '<span class="comp-content"><span class="comp-label">'+esc(eventLabel)+'</span>'+
       '<span class="comp-body"><span class="comp-info"><span class="comp-name">'+esc(ev.name)+'</span>'+
       (ev.city?'<span class="comp-city">'+esc(ev.city)+'</span>':"")+
-      (done?'<span class="comp-state">✓ Завершено</span>':"")+
-      '</span><span class="comp-date">'+esc(dateCaption)+'</span></span></span></button>';
+      '<span class="photo-actions">'+(done?'<span class="comp-state">✓ Завершено</span>':"")+photo+'</span>'+
+      '</span><span class="comp-date">'+esc(dateCaption)+'</span></span></span></div>';
   }
   const ended=archived||isArchivedEvent(ev);
   const media=archived?"":ev.cover?`<div class="cover" style="background-image:url(${ev.cover})"></div>`:'<div class="band"></div>';
   const date=eventDateBox(ev);
   const ticker=ev.permanent?"":(ev.cardDateText||((dateRange(ev)||"")+" "+String(ev.date||"").slice(0,4))).toLocaleUpperCase("ru");
   const status=ended?'<span class="chip ended">Завершён</span>':eventStatusChip(ev);
-  return `<button class="ev ${ended?"dim":""} ${archived?"archive":""}" data-go="event" data-ev="${ev.id}">${media}<div class="in">
+  return `<div class="ev ${ended?"dim":""} ${archived?"archive":""}">${hit}${media}<div class="in">
    ${!archived&&ticker?`<div class="ev-ticker">${esc(ticker)}</div>`:""}<div class="ev-main ${date?"":"no-date"}">${date}<div class="ev-details">
-   <div class="ev-status">${status}<span class="sp"></span>${archived?"":`<span class="muted tiny ev-format">${ev.format==="online"?"Онлайн":"Очный"}</span>`}</div>
-   <h3>${esc(ev.name)}</h3>${archived?"":`<div class="meta"><span>${dateRange(ev)}${durTxt(ev)}</span><span>${esc(ev.city||"")}</span><span></div>`}</div></div></div></button>`;
+   <div class="ev-status">${status}${photo}<span class="sp"></span>${archived?"":`<span class="muted tiny ev-format">${ev.format==="online"?"Онлайн":"Очный"}</span>`}</div>
+   <h3>${esc(ev.name)}</h3>${archived?"":`<div class="meta"><span>${dateRange(ev)}${durTxt(ev)}</span><span>${esc(ev.city||"")}</span></div>`}</div></div></div></div>`;
 }
 function eventDateKey(ev){ return String(ev?.dateEnd||ev?.dateTo||ev?.date||"9999-12-31").slice(0,10); }
 function isArchivedEvent(ev){ return ev.status==="ended" || (!ev.permanent && ev.status!=="live" && eventDateKey(ev)<TODAY); }
@@ -3671,7 +3702,7 @@ adminEvent(){
   ev.docs = ev.docs || [];
   const stHint = {draft:"Черновик видите только вы.",open:"Старт виден в приложении, запись открыта до даты окончания регистрации.",live:"Старт идёт: открыт лидерборд, для онлайн-стартов — сдача результатов.",ended:"Регистрация и сдача закрыты, лидерборд остаётся."}[adm.st];
   return {title: ev.name || "Новый старт", html:`<div class="stack">
-    ${EVENTS.some(e=>e.id===ev.id)?`<div class="row wrap" style="gap:8px"><button class="btn sm" data-adm-people="${ev.id}">Участники и заявки</button><button class="btn sm ghost" data-lbev="${ev.id}">Лидерборд</button>${isRaceEvent(ev)?`<button class="btn sm" data-race-event="${ev.id}">🏁 ГОНКА · зачёты</button><button class="btn sm ghost" data-race-manage="${ev.id}">Заходы · управление</button>`:""}</div>`:""}
+    ${EVENTS.some(e=>e.id===ev.id)?`<div class="row wrap" style="gap:8px"><button class="btn sm" data-adm-people="${ev.id}">Участники и заявки</button><button class="btn sm ghost" data-lbev="${ev.id}">Лидерборд</button><button type="button" class="btn sm ghost" data-edit-photos>${photoEditLabel(ev.photoAlbums)}</button>${isRaceEvent(ev)?`<button class="btn sm ghost" data-race-manage="${ev.id}">Заходы · управление</button>`:""}</div>`:""}
     ${canEdit()&&EVENTS.some(e=>e.id===ev.id)?`<div class="org-summary-desktop">${peopleSummary(ADM.REGS.filter(o=>o.event===ev.id))}</div>`:""}
     <h2 class="sec" style="margin-top:0">Основное</h2>
     <label class="f">Название<input class="inp ${E.name?"err":""}" id="aName" value="${esc(ev.name)}" placeholder="Например, Детская Гонка Рекорда"></label>${fErr(E.name)}
@@ -5173,13 +5204,86 @@ function drawQR(){
 }
 
 /* ---------- sheet ---------- */
-function evSheet(){
+function eventAlbums(ev){
+  return ev&&isPub(ev)&&Array.isArray(ev.photoAlbums)?ev.photoAlbums.filter(a=>/^https?:\/\//i.test(a.url)):[];
+}
+function photoButton(ev){
+  return eventAlbums(ev).length?`<button type="button" class="photo-link" data-event-photos="${esc(ev.id)}" aria-label="Фото · ${esc(ev.name)}">Фото ↗</button>`:"";
+}
+function photoDialog(title){
+  const dialog=document.createElement("dialog");
+  dialog.className="album-dialog";
+  dialog.setAttribute("aria-label",title);
+  dialog.innerHTML=`<div class="row"><b class="sp">${esc(title)}</b><button type="button" class="btn sm ghost" data-dismiss>Закрыть</button></div><div class="album-body stack"></div>`;
+  dialog.querySelector("[data-dismiss]").onclick=()=>dialog.close();
+  dialog.onclose=()=>dialog.remove();
+  document.body.append(dialog);
+  dialog.showModal();
+  return dialog;
+}
+function showEventPhotos(ev){
+  const albums=eventAlbums(ev);
+  if(!albums.length)return toast("Фото пока не опубликованы");
+  if(albums.length===1)return window.open(albums[0].url,"_blank","noopener,noreferrer");
+  const dialog=photoDialog("Фото · "+ev.name);
+  dialog.querySelector(".album-body").innerHTML=albums.map((a,i)=>`<a class="btn ghost" rel="noopener noreferrer" target="_blank" href="${esc(a.url)}">${esc(a.title||"Альбом "+(i+1))} ↗</a>`).join("");
+}
+async function editEventPhotos(ev){
+  const dialog=photoDialog("Фото · "+ev.name);
+  const area=dialog.querySelector(".album-body");
+  const path="/api/admin/event-photos/"+encodeURIComponent(ev.id);
+  area.textContent="Загружаем альбомы…";
+  try{
+    const {albums,revision}=await api("GET",path);
+    if(!dialog.open)return;
+    area.innerHTML=`<p class="muted small">Укажите общедоступные ссылки на папки с фото. Для нескольких альбомов можно подписать день, заход или фотографа.</p>
+      <form class="stack"><div class="stack" data-albums></div>
+        <button type="button" class="btn sm ghost" data-add-album>+ Ещё ссылка</button>
+        <div class="err" role="alert"></div><button class="btn" type="submit">Сохранить ссылки</button>
+      </form>`;
+    const list=area.querySelector("[data-albums]");
+    function add(a={}){
+      const row=document.createElement("div");
+      row.className="album-row stack";
+      row.innerHTML=`<label class="f">Название альбома<input class="inp" maxlength="100" placeholder="Например, второй день" value="${esc(a.title||"")}"></label>
+        <label class="f">Ссылка на фото<input class="inp" type="url" required maxlength="4096" placeholder="https://…" value="${esc(a.url||"")}"></label>
+        <button type="button" class="linkbtn small">Удалить ссылку</button>`;
+      row.querySelector("button").onclick=()=>row.remove();
+      list.append(row);
+      return row;
+    }
+    if(albums.length)albums.forEach(add);else add();
+    area.querySelector("[data-add-album]").onclick=()=>add().querySelector("input").focus();
+    area.querySelector("form").onsubmit=async e=>{
+      e.preventDefault();
+      const items=Array.from(list.children,row=>({title:row.querySelector("input").value.trim(),url:row.querySelector("[type=url]").value.trim()}));
+      const submit=area.querySelector("[type=submit]");
+      submit.disabled=true;
+      try{
+        const result=await api("PATCH",path,{revision,albums:items});
+        const current=EVENTS.find(item=>item.id===ev.id);
+        if(current)current.photoAlbums=result.albums;
+        if(persist.last){
+          const snapshot=JSON.parse(persist.last),entry=snapshot.EVENTS.find(item=>item.id===ev.id);
+          if(entry){entry.photoAlbums=result.albums;persist.last=JSON.stringify(snapshot);}
+        }
+        dialog.close();
+        const control=view.querySelector("[data-edit-photos]");
+        if(control&&curEv()?.id===ev.id)control.textContent=photoEditLabel(result.albums);
+        toast(items.length?"Ссылки на фото сохранены":"Ссылки удалены");
+      }catch(err){submit.disabled=false;area.querySelector(".err").textContent=err.message;}
+    };
+  }catch(err){area.textContent=err.message;}
+}
+function photoEditLabel(albums){return albums?.length?"Изменить фото ("+albums.length+")":"Добавить фото";}
+function evSheet(photos=false){
   const scrim = document.createElement("div");
   scrim.className="scrim";
-  const events = lbEvents();
+  const events = lbEvents().filter(ev=>!photos||eventAlbums(ev).length);
+  const state=photos?{}:S.lb;
   const years = [...new Set(events.map(e=>e.date.slice(0,4)))].sort((a,b)=>b.localeCompare(a));
-  let year = years.includes(S.lb.filterYear) ? S.lb.filterYear : "all";
-  let month = /^(0[1-9]|1[0-2])$/.test(S.lb.filterMonth||"") ? S.lb.filterMonth : "all";
+  let year = years.includes(state.filterYear) ? state.filterYear : "all";
+  let month = /^(0[1-9]|1[0-2])$/.test(state.filterMonth||"") ? state.filterMonth : "all";
   const options = (values, selected) => values.map(([v,label])=>`<option value="${v}" ${v===selected?"selected":""}>${esc(label)}</option>`).join("");
   const draw = () => {
     const available = events.filter(e=>year==="all"||e.date.startsWith(year+"-"));
@@ -5187,9 +5291,9 @@ function evSheet(){
     if (month!=="all" && !months.includes(month)) month="all";
     const filtered=available.filter(e=>month==="all"||e.date.slice(5,7)===month);
     const future=filtered.filter(e=>e.status!=="ended"), past=filtered.filter(e=>e.status==="ended");
-    const card=e=>`<button class="lb-event-choice" data-sel="${esc(e.id)}" aria-selected="${S.lb.ev===e.id}"><span class="event-copy"><span class="event-name">${esc(e.name)}</span><span class="event-date">${esc(dateRange(e))} ${esc(e.date.slice(0,4))}</span>${S.lb.ev===e.id?'<span class="event-selected">✓ Выбранный старт</span>':""}</span>${statusChip(e.status)}</button>`;
+    const card=e=>`<button class="lb-event-choice" data-sel="${esc(e.id)}" aria-selected="${state.ev===e.id}"><span class="event-copy"><span class="event-name">${esc(e.name)}</span><span class="event-date">${esc(dateRange(e))} ${esc(e.date.slice(0,4))}</span>${state.ev===e.id?'<span class="event-selected">✓ Выбранный старт</span>':""}</span>${statusChip(e.status)}</button>`;
     scrim.innerHTML=`<div class="sheet" role="dialog" aria-label="Выбор старта" style="max-height:min(85vh,700px);overflow-y:auto">
-      <div class="grab"></div><div style="font-weight:700;text-align:center;margin-bottom:12px">Выберите соревнование</div>
+      <div class="grab"></div><div style="font-weight:700;text-align:center;margin-bottom:12px">${photos?"Фото соревнований":"Выберите соревнование"}</div>
       <div class="grid2" style="margin-bottom:12px">
         <label class="f">Год<select class="inp" id="lbEventYear">${options([["all","Все годы"],...years.map(y=>[y,y])],year)}</select></label>
         <label class="f">Месяц<select class="inp" id="lbEventMonth">${options([["all","Все месяцы"],...months.map(m=>[m,lbMonthLabel(m)])],month)}</select></label>
@@ -5200,16 +5304,17 @@ function evSheet(){
     </div>`;
   };
   scrim.addEventListener("change", e=>{
-    if(e.target.id==="lbEventYear"){year=e.target.value;month="all";S.lb.filterYear=year;S.lb.filterMonth=month;draw();}
-    if(e.target.id==="lbEventMonth"){month=e.target.value;S.lb.filterMonth=month;draw();}
+    if(e.target.id==="lbEventYear"){year=e.target.value;month="all";state.filterYear=year;state.filterMonth=month;draw();}
+    if(e.target.id==="lbEventMonth"){month=e.target.value;state.filterMonth=month;draw();}
   });
   scrim.addEventListener("click", e=>{
     const b=e.target.closest("[data-sel]");
     if(b){
       const ev=events.find(x=>x.id===b.dataset.sel);if(!ev)return;
-      S.lb.ev=ev.id;S.lb.w=-1;S.lb.open=null;S.lb.q="";S.lb.month=null;
-      const div=ev.divisions.find(d=>d.type===S.lb.tab)||ev.divisions[0];
-      S.lb.div=div?.id||"";S.lb.tab=div?.type==="team"?"team":"ind";
+      if(photos){scrim.remove();showEventPhotos(ev);return;}
+      state.ev=ev.id;state.w=-1;state.open=null;state.q="";state.month=null;
+      const div=ev.divisions.find(d=>d.type===state.tab)||ev.divisions[0];
+      state.div=div?.id||"";state.tab=div?.type==="team"?"team":"ind";
       scrim.remove();render();
     }else if(e.target===scrim)scrim.remove();
   });
@@ -5259,6 +5364,9 @@ function render(){
 document.addEventListener("click", e=>{
   const t = e.target.closest("button,[data-go],[data-divopen]"); if(!t) return;
   const ds = t.dataset;
+  if(ds.editPhotos!==undefined&&S.route==="adminEvent"&&canEdit())return editEventPhotos(curEv());
+  if(ds.photoSelect!==undefined)return evSheet(true);
+  if(ds.eventPhotos)return showEventPhotos(EVENTS.find(ev=>ev.id===ds.eventPhotos));
   if(ds.claim){
     t.disabled=true;
     api("POST","/api/regs/claim",{reg:ds.claim}).then(async()=>{
@@ -5665,6 +5773,7 @@ document.addEventListener("submit", e=>{
       .catch(err=>{ S.p={...S.p,busy:false,err:err.message}; render(); });
   }
 });
+if (location.hash==="#photos") S.route="photos";
 if (location.hash==="#admin") S.route="admin";
 if (location.hash==="#orders") S.route="orders";
 function openInvite(){ if (!/^#join=[A-Za-z0-9]+$/.test(location.hash)) return false; const tok=location.hash.slice(6); S.invite={token:tok}; S.route="invite"; S.p={}; history.replaceState(null,"",location.pathname);
@@ -5695,7 +5804,7 @@ render();
   markMe();
   LOADED = true;
   const heatLink=location.hash==="#race-heats";
-  const fresh = heatLink || ["#race","#race-start-times"].includes(location.hash) || /^#(join|kid)=/.test(location.hash) || S.route==="invite" || S.route==="kidInvite";
+  const fresh = heatLink || ["#race","#race-start-times","#photos"].includes(location.hash) || /^#(join|kid)=/.test(location.hash) || S.route==="invite" || S.route==="kidInvite";
   const y = fresh ? null : navRestore();
   try { if(heatLink)openRaceHeats(RACE_EVENT_ID);else render(); } catch(e){ console.error(e); HIST.list=[]; HIST.cur=-1; S.route="club"; S.p={}; S.stack=[]; render(); }
   if (y) setTimeout(()=>window.scrollTo(0, y), 50);

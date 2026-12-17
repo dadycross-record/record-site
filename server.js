@@ -307,7 +307,9 @@ function contentVariant(payload) {
 async function publicContent() {
   if (cache&&Date.now()-cache.at<60000) return cache;
   const c = await rawContent();
-  const EVENTS = c.EVENTS || [];
+  const EVENTS = (c.EVENTS || []).map(event=>({...event,
+    photoAlbums:event.status!=='draft' && Array.isArray(c.eventPhotos?.[event.id]) ? c.eventPhotos[event.id] : []
+  }));
   const counts = (await db.query(`select event_id, div_id, count(*)::int n, count(distinct team)::int t from registrations where status in ${ACTIVE} group by 1,2`)).rows;
   const teams = (await db.query(`select t.event_id, t.div_id, t.name, (select count(*)::int from registrations r where r.event_id=t.event_id and r.div_id=t.div_id and r.team=t.name and r.status in ${ACTIVE}) m from teams t order by t.created_at`)).rows;
   const TEAMS = {};
@@ -1926,6 +1928,41 @@ route('PATCH','/api/admin/club-section',async(req,res,u,body)=>{
  return {ok:true};
 });
 
+route('GET','/api/admin/event-photos/:id',async(req,res,u,body,{id})=>{
+  need(u,'owner','admin');
+  const data=await rawContent();
+  if(!data.EVENTS.some(e=>e.id===id))throw new HttpError(404,'Сначала сохраните старт');
+  const albums=data.eventPhotos?.[id] || [];
+  return {albums,revision:sha(JSON.stringify(albums))};
+});
+route('PATCH','/api/admin/event-photos/:id',async(req,res,u,body,{id})=>{
+  need(u,'owner','admin');
+  if(!Array.isArray(body.albums))throw bad('Проверьте список альбомов');
+  const seen=new Set();
+  const albums=body.albums.map((item,i)=>{
+    const title=String(item?.title||'').trim();
+    const link=String(item?.url||'').trim();
+    let url;
+    try{url=new URL(link);}catch{}
+    if(!url||!/^https?:$/.test(url.protocol)||url.username||url.password||link.length>4096||title.length>100)
+      throw bad('Проверьте ссылку и название альбома №'+(i+1));
+    if(seen.has(url.href))throw bad('Ссылка на альбом повторяется');
+    seen.add(url.href);
+    return {title,url:url.href};
+  });
+  await db.tx(async q=>{
+    const data=(await q('select data from content where id=1 for update')).rows[0].data;
+    if(!data.EVENTS.some(e=>e.id===id))throw new HttpError(404,'Старт не найден');
+    if(sha(JSON.stringify(data.eventPhotos?.[id]||[]))!==body.revision)
+      throw new HttpError(409,'Список альбомов изменился. Откройте его заново');
+    await q(`update content set data=jsonb_set(data,'{eventPhotos}',
+      coalesce(data->'eventPhotos','{}'::jsonb)||jsonb_build_object($1::text,$2::jsonb)),
+      updated_at=now(),updated_by=$3 where id=1`,[id,JSON.stringify(albums),u.email]);
+  });
+  dirty();
+  return {albums};
+});
+
 route('PATCH', '/api/admin/event-location/:id', async (req, res, u, body, {id}) => {
   need(u, 'owner', 'admin');
   if (typeof body.city !== 'string' || typeof body.place !== 'string' || body.city.length > 120 || body.place.length > 300)
@@ -1950,12 +1987,12 @@ route('PUT', '/api/admin/content', async (req, res, u, body) => {
   if (!Array.isArray(body.EVENTS) || typeof body.SITE !== 'object' || !Array.isArray(body.PROMOS)) throw bad('Неверные данные');
   const PROMOS = body.PROMOS.map(p => ({ code: str(p.code, 40).toUpperCase(), kind: p.kind === 'rub' ? 'rub' : 'pct', value: Math.max(0, +p.value || 0), event: str(p.event, 40) || 'all',
     limit: Math.max(0, parseInt(p.limit, 10) || 0), until: /^\d{4}-\d{2}-\d{2}$/.test(p.until || '') ? p.until : '', note: str(p.note, 120) })).filter(p => p.code);
-  const EVENTS = body.EVENTS.map(e => ({ ...e, divisions: (e.divisions || []).map(d => ({ ...d, taken: 0 })) }));
+  const EVENTS = body.EVENTS.map(({photoAlbums,...e}) => ({ ...e, divisions: (e.divisions || []).map(d => ({ ...d, taken: 0 })) }));
   const removed=(await db.query(`select distinct f.event_id from financial_operations f
     where not exists(select 1 from jsonb_array_elements($1::jsonb) ev where ev->>'id'=f.event_id)
     and exists(select 1 from content c cross join lateral jsonb_array_elements(c.data->'EVENTS') ev where c.id=1 and ev->>'id'=f.event_id)`,[JSON.stringify(EVENTS)])).rows;
   if(removed.length)throw bad('Старт с финансовой историей можно завершить или скрыть, его нельзя удалить');
-  await db.query("update content set data=jsonb_set($1::jsonb,'{SITE,clubSections}',coalesce(data#>'{SITE,clubSections}','{}'::jsonb),true), updated_at=now(), updated_by=$2 where id=1", [{ EVENTS, SITE: body.SITE, PROMOS }, u.email]);
+  await db.query("update content set data=jsonb_set($1::jsonb,'{SITE,clubSections}',coalesce(data#>'{SITE,clubSections}','{}'::jsonb),true)||jsonb_build_object('eventPhotos',coalesce(data->'eventPhotos','{}'::jsonb)), updated_at=now(), updated_by=$2 where id=1", [{ EVENTS, SITE: body.SITE, PROMOS }, u.email]);
   dirty();
   return { ok: true };
 });
