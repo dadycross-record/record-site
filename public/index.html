@@ -210,7 +210,8 @@ a.btn{text-decoration:none}
 .ev.comp-card.comp-archive .comp-name{font-size:clamp(18px,3vw,27px);line-height:1.15}
 .ev.comp-card.comp-archive .comp-info{max-width:65%}
 .ev.comp-card.comp-archive .comp-date{font-size:clamp(13px,1.65vw,19px);max-width:42%;padding:7px 12px;overflow-wrap:anywhere}
-.ev.comp-card.comp-archive .comp-state{border:1px solid var(--accent);border-radius:8px;background:var(--accent);color:var(--accent-ink);padding:5px 9px}
+.ev.comp-card.comp-archive :is(.comp-state,.photo-link){min-height:0;border:1px solid var(--accent);border-radius:8px;font-size:11px;line-height:1.1;text-transform:uppercase;font-weight:800;letter-spacing:.12em;padding:5px 9px}
+.ev.comp-card.comp-archive .comp-state{background:var(--accent);color:var(--accent-ink)}
 .ev.comp-card .comp-stripes{opacity:1}
 @media(max-width:600px){
  .ev.comp-card.comp-featured,.ev.comp-card.comp-featured .comp-content{min-height:300px}
@@ -228,7 +229,7 @@ a.btn{text-decoration:none}
  .ev.comp-card.comp-archive .comp-date{font-size:12px;text-align:right;max-width:40%;padding:6px 9px}
  .ev.comp-card.comp-archive .comp-label{font-size:9px}
  .ev.comp-card.comp-archive .comp-city{font-size:10px}
- .ev.comp-card.comp-archive .comp-state{font-size:9px;padding:5px}
+ .ev.comp-card.comp-archive :is(.comp-state,.photo-link){font-size:9px;padding:5px}
 }
 @media(prefers-reduced-motion:reduce){.ev.comp-card{transition:none}}
 
