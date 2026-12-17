@@ -65,3 +65,15 @@ test('both teammates see their one shared penalty without changing raw running r
   assert.equal(result.running.time,1920);
   assert.equal(result.running.categoryPlace,1);
 });
+
+test('missed laps on the same or different runs retain their own location without adding time twice',()=>{
+  const { racePenalties }=require('../lib/race-stage-results');
+  const missed={label:'Пропуск бегового круга',time:180};
+  const source={penalties:[missed,{label:'Другое',time:30},missed,missed],penaltyTotal:570};
+  for(const missedRuns of [[3,5,8],[3,3,null]]){
+    const result=racePenalties({...source,missedRuns});
+    assert.equal(result.runPenalty,540);
+    assert.deepEqual(result.penalties.map(p=>p.runIndex||null),[3,null,missedRuns[1],missedRuns[2]]);
+    assert.equal(result.penalties.reduce((sum,p)=>sum+p.time,0),570);
+  }
+});

@@ -8,7 +8,7 @@ const https = require('https');
 const zlib = require('zlib');
 const { Pool } = require('./lib/pg');
 const { raceBoard, raceAgeGroup, raceRosterAge, divisionCode } = require('./lib/race-leaderboard');
-const { raceStageResults } = require('./lib/race-stage-results');
+const { raceStageResults, racePenalties } = require('./lib/race-stage-results');
 const { isRace, raceHistory } = require('./lib/race-history');
 const raceHeats = require('./lib/race-heats');
 const { cleanProtocol, cleanPdf } = require('./lib/race-protocol');
@@ -541,13 +541,16 @@ async function raceResultForOrder(order) {
     comments = (await db.query(`select race_comments from registrations
       where id in (select jsonb_array_elements_text($1::jsonb)) and race_comments is not null
       order by id limit 1`, [JSON.stringify(ownRegs)])).rows[0]?.race_comments || {};
-    const { rows } = await db.query(`select p.reg_id, p.protocol->'stages' as stages,
+    const { rows } = await db.query(`select p.reg_id, p.created_at::text as version, p.protocol->'stages' as stages,
       p.protocol->'penalties' as penalties, p.protocol->'penaltyTotal' as "penaltyTotal"
       from race_protocols p join registrations r on r.id=p.reg_id
       where p.event_id=$1 and r.div_id=$2 and exists (
         select 1 from race_protocols own where own.event_id=p.event_id and own.reg_id in
           (select jsonb_array_elements_text($3::jsonb))
       ) order by p.created_at,p.reg_id`, [event.id, division.id, JSON.stringify(ownRegs)]);
+    for (const protocol of rows) {
+      if (ownRegs.includes(protocol.reg_id)) protocol.missedRuns=penaltyRuns(protocol,comments);
+    }
     splits = raceStageResults(row, division.entries, categoryRegs, rows);
   }
   return {
@@ -664,7 +667,13 @@ const raceProtocolEvent = async id => {
 };
 
 // Keep notes separate from imported PDF data and private judging notes.
-function stageComments({extraLaps,...notes}) { return notes; }
+function penaltyRuns(protocol,comments) {
+  const count=racePenalties(protocol).runPenalty/180;
+  const saved=comments.missedRuns;
+  if (saved && saved.reg===protocol.reg_id && saved.version===protocol.version && saved.runs.length===count) return saved.runs;
+  return Array(count).fill(null);
+}
+function stageComments({extraLaps,missedRuns,...notes}) { return notes; }
 async function raceComments(req,res,u,body,{id,reg}) {
   need(u,'owner','admin');
   const ev = await raceProtocolEvent(id);
@@ -677,12 +686,18 @@ async function raceComments(req,res,u,body,{id,reg}) {
   const current = rows[0];
   if (!current) throw bad('Заявка не найдена');
   const comments = current.race_comments || {};
-  const revision = sha(current.id + JSON.stringify(comments));
+  const saved = (await db.query(`select reg_id,created_at::text as version,protocol->'stages' as stages,
+      protocol->'penalties' as penalties,protocol->'penaltyTotal' as "penaltyTotal"
+      from race_protocols where event_id=$1
+      and reg_id in (select jsonb_array_elements_text($2::jsonb)) order by created_at,reg_id`,
+      [id, JSON.stringify(rows.map(r=>r.id))])).rows;
+  const protocol=saved.find(p=>p.stages?.some(s=>s.run>0||s.stationTime>0)) || saved[0];
+  const missedRuns=protocol?penaltyRuns(protocol,comments):[];
+  const revision=sha(JSON.stringify([current.id,comments,protocol?.reg_id,protocol?.version]));
   if (req.method==='GET') {
-    const saved = (await db.query(`select protocol->'stages' as stages from race_protocols where event_id=$1
-      and reg_id in (select jsonb_array_elements_text($2::jsonb)) order by created_at,reg_id limit 1`,
-      [id, JSON.stringify(rows.map(r=>r.id))])).rows[0];
-    return {comments:stageComments(comments),extraLaps:comments.extraLaps || [],revision,stations:(saved?.stages || []).map(s=>s.station)};
+    return {comments:stageComments(comments),extraLaps:comments.extraLaps || [],revision,missedRuns,
+      runMeters:/^race26-first-[fm]$/.test(divisionCode(target.div_id))?500:1000,
+      stations:(protocol?.stages || []).map(s=>s.station)};
   }
   if (!body.comments || typeof body.comments!=='object' || Array.isArray(body.comments)) throw bad('Проверьте комментарии');
   const next = {};
@@ -695,6 +710,10 @@ async function raceComments(req,res,u,body,{id,reg}) {
   if (!Array.isArray(laps) || laps.length>8 || laps.some(n=>!Number.isInteger(n)||n<1||n>8))
     throw bad('Проверьте участки с лишним кругом');
   if (laps.length) next.extraLaps=[...new Set(laps)].sort();
+  const runs=body.missedRuns===undefined?missedRuns:body.missedRuns;
+  if (!Array.isArray(runs)||runs.length!==missedRuns.length||runs.some(n=>n!==null&&(!Number.isInteger(n)||n<1||n>8)))
+    throw bad('Выберите участок для каждого пропуска или оставьте его неуказанным');
+  if (runs.some(Boolean)) next.missedRuns={reg:protocol.reg_id,version:protocol.version,runs};
   if (revision!==body.revision || !(await db.query(`update registrations set race_comments=$2::jsonb
     where id=$1 and event_id=$3 and race_comments is not distinct from $4::jsonb returning id`,
     [current.id, Object.keys(next).length ? JSON.stringify(next) : null,id,current.race_comments])).rows.length)
